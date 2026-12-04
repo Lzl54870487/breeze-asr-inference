@@ -1,15 +1,20 @@
 # pixi environment
 .pixi/
+.venv/
 
 # Python cache
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.pytest_cache/
 
 # Temp audio
 *.wav
-!input_audio.wav
+
+# Codex／簡報產出物（需要版控時可 git add -f）
+.codex-*/
+deliverables/
 
 # IDE
 .vscode/

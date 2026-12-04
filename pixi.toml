@@ -1,19 +1,20 @@
-[project]
+[workspace]
 name = "stt-test"
 version = "0.1.0"
 description = "Breeze ASR 25 - USB Microphone Speech-to-Text"
 channels = ["conda-forge"]
-platforms = ["win-64"]
+platforms = ["win-64", "linux-64"]
 
 [tasks]
 run = "python run.py"
-list-devices = "python -c \"import sounddevice; print(sounddevice.query_devices())\""
+list-devices = "python run.py --list-devices"
 
 [dependencies]
 python = ">=3.11,<3.13"
 pip = ">=25"
-python-sounddevice = ">=0.5.1,<0.5.2"
+python-sounddevice = ">=0.5.1"
 numpy = ">=1.26.0"
+ffmpeg = ">=6.1"
 
 [pypi-dependencies]
 faster-whisper = ">=1.1.0"

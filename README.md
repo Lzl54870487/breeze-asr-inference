@@ -6,10 +6,11 @@
 
 ## 環境需求
 
-- **OS**: Windows 10 / 11
-- **GPU**: NVIDIA GPU (CUDA 12+)，建議 VRAM 4GB 以上
-- **套件管理**: [pixi](https://pixi.sh)
-- **Git**: 2.x
+- **OS**：Windows 10 / 11，或 Ubuntu 22.04+（x86_64）
+- **GPU**：NVIDIA GPU（CUDA 12.x + cuDNN 9），建議 VRAM 4GB 以上
+- **Jetson**：Orin 系列需 JetPack 6.x；請使用 pip 安裝，並確認 CTranslate2 具備 CUDA 支援（見下方說明）
+- **套件管理**：[pixi](https://pixi.sh)（Windows / Linux x86_64）
+- **Git**：2.x
 
 ---
 
@@ -23,7 +24,7 @@ pixi install
 pixi run python run.py
 ```
 
-首次執行會自動從 HuggingFace 下載 Breeze ASR 25 的 CTranslate2 模型（約 3GB）。
+首次執行會自動從 HuggingFace 下載 Breeze ASR 25 的 CTranslate2 模型（約 3GB）。pixi 環境已內建 ffmpeg，可額外解碼 m4a／aac 等格式。
 
 ---
 
@@ -55,12 +56,12 @@ pixi run python run.py
 ```
 ===== Breeze ASR 25 語音辨識 (faster-whisper) =====
 === 可用的音訊輸入裝置 ===
-  [0] Microphone Array (輸入頻道: 2)
+  [0] Microphone Array [預設] (輸入頻道: 2)
   [4] Headset (soundcore Liberty 4 NC) (輸入頻道: 1)
 
-請選擇麥克風裝置編號: 4
+請選擇麥克風裝置編號（直接 Enter 使用預設裝置）: 4
 按 Enter 開始錄音...
-錄音中... (再按 Enter 結束)
+錄音中...（48000 Hz，再按 Enter 結束）
 
   [載入模型] 4.03s
   [模型推論] 0.99s
@@ -130,11 +131,11 @@ pixi run python run.py --device 4 --duration 30
 
 ### 5. 音檔直接辨識（`--file`）
 
-跳過麥克風錄音，直接辨識已存在的音檔。支援 wav、mp3、flac、ogg、m4a、aac 等多種格式（由 soundfile + ffmpeg 支援）。
+跳過麥克風錄音，直接辨識已存在的音檔。wav、flac、ogg、mp3 由 soundfile 直接解讀；m4a、aac 等 soundfile 不支援的格式會自動改用 ffmpeg 解碼（pixi 環境已內建 ffmpeg，pip 安裝則需先安裝系統 ffmpeg）。
 
 ```bash
-pixi run python run.py --file test.wav
-pixi run python run.py --file recording.mp3
+pixi run python run.py --file your_audio.wav
+pixi run python run.py --file recording.m4a
 ```
 
 **執行流程**：
@@ -171,8 +172,79 @@ pixi run python run.py --file recording.mp3
 | `--device` | int | — | 音訊裝置編號（未指定則互動選擇） |
 | `--list-devices` | flag | — | 列出可用裝置後結束，不執行辨識 |
 | `--file` | str | — | 音檔路徑（指定後跳過麥克風錄音） |
+| `--compute-type` | str | `float16` | 推論精度：`float16`/`int8_float16`/`int8`；低 VRAM 建議 `int8_float16` |
 
-> **注意**：`--file` 與 `--device` / `--duration` 互斥。指定 `--file` 時會忽略其餘參數。
+> **注意**：`--file` 與 `--device`／`--duration` 互斥；同時指定會直接顯示參數錯誤，不會忽略。
+
+---
+
+## Linux / Jetson Orin Nano 部署
+
+### 系統需求
+
+| 項目 | 規格 |
+|------|------|
+| **OS** | Ubuntu 22.04+（x86_64）或 JetPack 6.x（Jetson Orin，ARM64） |
+| **GPU** | NVIDIA GPU（CUDA 12.x + cuDNN 9），VRAM 4GB+ |
+| **系統套件** | `portaudio19-dev`、`libsndfile1`、`ffmpeg`、`python3-venv` |
+
+### 安裝方式
+
+**選項 A：pixi（Windows / Linux x86_64）**
+
+```bash
+pixi install
+pixi run python run.py
+```
+
+> pixi 會一併安裝 portaudio、libsndfile 與 ffmpeg，不需要再以 `apt` 安裝這些套件。Jetson（linux-aarch64）不在 pixi 支援平台內，請使用選項 B。
+
+**選項 B：pip + 系統依賴（含 Jetson）**
+
+```bash
+# 1. 系統依賴
+sudo apt update
+sudo apt install -y portaudio19-dev libsndfile1 ffmpeg python3-venv
+
+# 2. Python 環境與套件
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-linux.txt
+
+# 3. 執行
+python run.py
+```
+
+或使用一鍵安裝腳本：
+
+```bash
+bash install_linux.sh
+# 後續每次使用前: source .venv/bin/activate
+```
+
+### Jetson Orin Nano 注意事項
+
+1. **CUDA 版本確認** — JetPack 6.x 內建 CUDA 12.x，CTranslate2 GPU 推論另需 cuDNN 9。安裝後可確認：
+
+   ```bash
+   python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
+   ```
+
+   輸出 `0` 表示目前的 CTranslate2 不支援 CUDA（PyPI 的 aarch64 wheel 可能是 CPU-only）；需自行編譯含 CUDA 的 CTranslate2，或改用 NVIDIA Jetson 相容的 wheel。`run.py` 偵測 CUDA 失敗時會自動退回 CPU／int8，但 1.5B 模型在 CPU 上會非常慢。
+
+2. **compute_type 設定** — 預設 `float16`（需 ~3-4GB VRAM）。**Orin Nano 4GB 建議改用 `int8_float16`** 避免 OOM：
+
+   ```bash
+   python run.py --compute-type int8_float16
+   ```
+
+   可用值：`float16`（最佳品質）、`int8_float16`（平衡）、`int8`（最省記憶體、CPU 推論適用）。
+
+3. **麥克風權限** — 目前使用者需在 `audio` 群組（`sudo usermod -aG audio $USER`，重新登入後生效），或透過 PulseAudio／PipeWire 取得權限。可用 `arecord -l` 確認 ALSA 裝置，再以 `python run.py --list-devices` 查看 sounddevice 索引。
+
+4. **ARM64 wheel** — `faster-whisper` 依賴 `ctranslate2`，[PyPI](https://pypi.org/project/ctranslate2/) 雖有 aarch64 wheel，但 CUDA 支援視版本而定；若 `get_cuda_device_count()` 為 0，請參考 [CTranslate2 文件](https://github.com/OpenNMT/CTranslate2#building)自行編譯。
+
+5. **首次下載** — 模型約 3GB，確認網路穩定或預先下載至 HuggingFace cache。
 
 ---
 
@@ -186,13 +258,14 @@ pixi run python run.py --file recording.mp3
 | `pip` | Python 套件安裝器 |
 | `python-sounddevice >=0.5.1` | USB 麥克風音訊擷取（底層 portaudio） |
 | `numpy >=1.26.0` | 音訊資料陣列處理與重採樣 |
+| `ffmpeg >=6.1` | 音訊解碼後援（m4a／aac 等 soundfile 不支援的格式） |
 
 ### pip 依賴
 
 | 套件 | 用途 |
 |---|---|
 | `faster-whisper >=1.1.0` | CTranslate2 推論引擎（含模型載入、特徵提取、解碼） |
-| `soundfile >=0.12.0` | 音檔讀取（支援 wav, flac, ogg 等格式） |
+| `soundfile >=0.12.0` | 音檔讀取（支援 wav、flac、ogg、mp3 等格式） |
 
 ---
 
@@ -204,7 +277,7 @@ pixi run python run.py --file recording.mp3
 | **基礎架構** | OpenAI Whisper-large-v2（1.5B 參數） |
 | **推論格式** | CTranslate2（[SoybeanMilk/faster-whisper-Breeze-ASR-25](https://huggingface.co/SoybeanMilk/faster-whisper-Breeze-ASR-25)） |
 | **量化精度** | FP16（可選 INT8） |
-| **推論設備** | NVIDIA GPU（CUDA） |
+| **推論設備** | NVIDIA GPU（CUDA；無法使用時自動回退 CPU） |
 | **授權** | Apache 2.0 |
 
 ### 模型特色
@@ -228,7 +301,7 @@ pixi run python run.py --file recording.mp3
 
 ## 效能
 
-### 實測數據（RTX 3070 Ti, test.wav, 約 10 秒音檔）
+### 實測數據（RTX 3070 Ti, test.wav, 5.8 秒音檔）
 
 | 環節 | 舊版（HF Transformers） | 新版（faster-whisper） | 加速倍數 |
 |---|---|---|---|
@@ -251,9 +324,9 @@ pixi run python run.py --file recording.mp3
 
 ## 實作細節
 
-### Windows CP950 編碼處理
+### 終端機編碼處理
 
-Windows 終端機預設使用 cp950 編碼，部分音訊裝置名稱含特殊字元（如 `®`）會導致 `UnicodeEncodeError`。`run.py` 啟動時將 stdout 重新設定為 UTF-8 編碼來解決此問題：
+Windows 終端機預設使用 cp950 編碼，部分音訊裝置名稱含特殊字元（如 `®`）會導致 `UnicodeEncodeError`；Linux 在 POSIX locale 下也有相同風險。`run.py` 啟動時會將 stdout／stderr 重新設定為 UTF-8（無法轉換的字元以替換方式輸出）：
 
 ```python
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -276,22 +349,27 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 ```
 breeze-asr-inference/
 ├── .git/                  # Git 版本控制
-├── .gitignore             # 排除 .pixi/、__pycache__、*.wav 等
+├── .gitattributes         # 統一換行格式（文字檔 LF、腳本 LF）
+├── .gitignore             # 排除 .pixi/、.venv/、__pycache__、*.wav、產出物等
 ├── .pixi/                 # pixi 虛擬環境（自動產生，不納入版本控制）
+├── install_linux.sh       # Linux 一鍵安裝腳本
 ├── LICENSE                # Apache 2.0 授權
-├── pixi.toml              # 專案環境設定檔
+├── pixi.toml              # 專案環境設定檔（支援 win-64 / linux-64）
 ├── pixi.lock              # 依賴鎖定檔（pixi 自動管理）
 ├── README.md              # 本文件
-├── run.py (126 lines)     # 主程式
-└── test.wav               # 測試音檔（供 --file 模式使用）
+├── requirements-linux.txt # Linux pip 依賴清單
+└── run.py                 # 主程式
 ```
+
+> `test.wav` 是本機測試用音檔，因含個人語音內容不納入版控；請以 `--file` 指定自己的音檔。
 
 ### `run.py` 架構
 
 ```
 main()
 ├── 解析命令列參數
-├── 載入音檔（soundfile）或麥克風錄音（sounddevice）
+├── 載入音檔（soundfile，失敗時改用 ffmpeg）或麥克風錄音（sounddevice）
+├── 音訊重採樣至 16 kHz（麥克風不支援 16 kHz 時自動改用裝置預設取樣率）
 ├── 載入模型（WhisperModel, faster-whisper）
 ├── 模型推論（transcribe, beam_size=5, language=zh）
 └── 輸出結果 + 各環節計時
@@ -299,16 +377,38 @@ main()
 
 ---
 
+## 常見問題
+
+### 找不到麥克風，或出現 `PortAudioError`
+
+1. 先執行 `pixi run python run.py --list-devices` 確認裝置編號。
+2. Windows：設定 → 隱私權 → 麥克風 → 允許桌面應用程式存取麥克風。
+3. Linux：確認使用者在 `audio` 群組，且 PulseAudio／PipeWire 正常運作。
+4. 若出現 `PortAudio library not found`，請用 pixi 安裝環境，或安裝 `portaudio19-dev`。
+
+### 出現「CUDA 無法使用，回退至 CPU」
+
+代表 CTranslate2 無法初始化 CUDA。請確認：
+
+- NVIDIA 驅動程式正常（`nvidia-smi`）
+- CUDA 12.x 與 cuDNN 9 已安裝
+- `python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"` 大於 0
+
+CPU 模式仍可執行，但 1.5B 模型推論速度會明顯變慢。
+
+### m4a／aac 音檔無法解碼
+
+程式會自動改用 ffmpeg 解碼；若仍失敗，請確認 `ffmpeg -version` 可執行（pixi 環境已內建，pip 環境需 `sudo apt install ffmpeg`）。
+
+### 麥克風不支援 16 kHz
+
+程式會先嘗試 16 kHz，失敗時自動改用裝置預設取樣率並重採樣，不需手動設定。
+
+---
+
 ## Git 提交歷史
 
-```
-154d8ce docs: add Apache 2.0 license
-51b001a docs: add README with project overview, usage guide, and performance benchmarks
-959f43f feat: switch to faster-whisper (CTranslate2) inference engine
-e4752ac feat: add Timer class to profile each stage (audio load, model load, inference)
-f8dab5b fix: resolve torchaudio incompatibility and cp950 encoding on Windows
-740f582 chore: initial commit with pixi env and USB microphone STT
-```
+最新提交請執行 `git log --oneline --decorate`；本文件不維護靜態歷史清單。
 
 ---
 
