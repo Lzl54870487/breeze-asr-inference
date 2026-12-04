@@ -663,6 +663,8 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
 
 ## 11. 最終建議
 
+> 多用戶聲紋註冊與個人化喚醒的完整規劃，見 `docs/multi-user-voiceprint-plan-2026-12-05.md`。
+
 ### 短期（1–2 週）
 
 1. 在 Jetson 上做 sherpa-onnx KWS PoC。
