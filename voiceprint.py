@@ -1,0 +1,157 @@
+"""Multi-user speaker enrollment and 1:N verification."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+import numpy as np
+
+DEFAULT_DATA_DIR = Path.home() / ".breeze_stt"
+DEFAULT_USERS_FILE = "users.json"
+
+
+def normalize_embedding(embedding: Iterable[float]) -> np.ndarray:
+    vector = np.asarray(embedding, dtype=np.float32).reshape(-1)
+    norm = float(np.linalg.norm(vector))
+    if vector.size == 0 or norm <= 0:
+        raise ValueError("聲紋 embedding 為空或長度為 0")
+    return vector / norm
+
+
+class SpeakerVerifier:
+    """Wrapper around sherpa-onnx speaker embedding extraction."""
+
+    def __init__(self, model_path: Path, num_threads: int = 1) -> None:
+        try:
+            import sherpa_onnx
+        except ImportError as exc:
+            raise RuntimeError(
+                "缺少 sherpa-onnx，請先執行 `pixi install`。"
+            ) from exc
+
+        model_path = Path(model_path)
+        if not model_path.is_file():
+            raise FileNotFoundError(f"找不到聲紋模型：{model_path}")
+
+        config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=str(model_path),
+            num_threads=num_threads,
+            provider="cpu",
+        )
+        if not config.validate():
+            raise RuntimeError(f"聲紋模型設定無效：{model_path}")
+        self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
+        self.dim = int(self._extractor.dim)
+
+    def embed(self, samples: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
+        samples = np.ascontiguousarray(samples, dtype=np.float32).reshape(-1)
+        if samples.size == 0:
+            raise ValueError("音訊為空，無法計算聲紋")
+
+        stream = self._extractor.create_stream()
+        stream.accept_waveform(sample_rate, samples)
+        stream.input_finished()
+        if not self._extractor.is_ready(stream):
+            raise RuntimeError("音訊長度不足，無法計算聲紋")
+        return normalize_embedding(self._extractor.compute(stream))
+
+
+class UserStore:
+    """JSON-backed user voiceprint store."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = Path(path) if path else DEFAULT_DATA_DIR / DEFAULT_USERS_FILE
+        self._data = {"version": 1, "users": {}}
+        self.load()
+
+    def load(self) -> None:
+        if not self.path.is_file():
+            return
+        with self.path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not isinstance(data, dict) or not isinstance(data.get("users"), dict):
+            raise ValueError(f"使用者資料格式錯誤：{self.path}")
+        self._data = data
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        with temporary.open("w", encoding="utf-8") as handle:
+            json.dump(self._data, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temporary, self.path)
+
+    @property
+    def users(self) -> dict:
+        return self._data["users"]
+
+    def add(
+        self,
+        user: str,
+        embeddings: Iterable[Iterable[float]],
+        threshold: float = 0.6,
+        keyword: str | None = None,
+    ) -> None:
+        user = user.strip()
+        if not user:
+            raise ValueError("使用者名稱不能為空")
+
+        normalized = [normalize_embedding(item).tolist() for item in embeddings]
+        if not normalized:
+            raise ValueError("至少需要一個聲紋 embedding")
+        dimensions = {len(item) for item in normalized}
+        if len(dimensions) != 1:
+            raise ValueError("同一使用者的 embedding 維度不一致")
+
+        now = datetime.now(timezone.utc).isoformat()
+        existing = self._data["users"].get(user)
+        self._data["users"][user] = {
+            "embeddings": normalized,
+            "threshold": float(threshold),
+            "keyword": keyword,
+            "created_at": existing["created_at"] if existing else now,
+            "updated_at": now,
+        }
+        self.save()
+
+    def remove(self, user: str) -> bool:
+        if user not in self._data["users"]:
+            return False
+        del self._data["users"][user]
+        self.save()
+        return True
+
+    def scores(self, embedding: np.ndarray) -> dict[str, float]:
+        vector = normalize_embedding(embedding)
+        result: dict[str, float] = {}
+        for user, record in self._data["users"].items():
+            vectors = [
+                normalize_embedding(item)
+                for item in record.get("embeddings", [])
+            ]
+            if not vectors:
+                continue
+            result[user] = max(float(np.dot(vector, item)) for item in vectors)
+        return result
+
+    def identify(
+        self,
+        embedding: np.ndarray,
+        threshold: float = 0.6,
+        margin: float = 0.1,
+    ) -> tuple[str | None, float, dict[str, float]]:
+        scores = self.scores(embedding)
+        if not scores:
+            return None, 0.0, {}
+
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+        best_user, best_score = ranked[0]
+        second_score = ranked[1][1] if len(ranked) > 1 else -1.0
+        accepted = best_score >= threshold and (
+            len(ranked) == 1 or best_score - second_score >= margin
+        )
+        return (best_user if accepted else None), best_score, scores

@@ -56,7 +56,7 @@
 下一個階段要加的是「關鍵字喚醒」：
 
 1. 裝置平常安靜地聽。
-2. 偵測到喚醒詞（例如「Hey Breeze」「你好 Breeze」）後才啟動 ASR。
+2. 偵測到喚醒詞（例如「Hey Breeze」「你好小布」）後才啟動 ASR。
 3. ASR 完成後回到監聽狀態。
 
 這樣可以避免 Breeze ASR 25 一直佔用 GPU / CPU，也避免把一般對話全部轉成文字。
@@ -102,7 +102,7 @@
 | 封閉詞彙 KWS | 模型只認訓練時固定的幾個詞 | 需重新訓練或換模型 | ESP-SR WakeNet、多數 MCU KWS |
 | 開放詞彙 KWS | 模型本質是小型 ASR，只解碼指定的詞 | 改關鍵詞檔即可，免重訓 | sherpa-onnx KWS |
 
-對本專案來說，開放詞彙很重要：我們可以先用「Hey Breeze」測試，之後改成「你好 Breeze」或產品名稱，不需要重新收集資料訓練。
+對本專案來說，開放詞彙很重要：我們可以先用「Hey Breeze」測試，之後改成「你好小布」或產品名稱，不需要重新收集資料訓練。
 
 ### 2.2 Wake word vs command word
 
@@ -530,7 +530,7 @@ Jetson（收到 trigger 才啟動 ASR）
 - 3–4 音節，避開日常高頻詞。
 - 中文／中英混合要確認模型 token 與發音。
 - 建議先測 2–3 個候選詞，不要一開始就定死。
-- 例如：「Hey Breeze」「你好 Breeze」「小布小布」。
+- 例如：「Hey Breeze」「你好小布」「小布小布」。
 
 ### 8.2 音訊格式
 
@@ -620,7 +620,7 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
 
 | 候選 | 平台 | 喚醒詞 | 備註 |
 |---|---|---|---|
-| sherpa-onnx KWS zh-en 3M | Jetson | Hey Breeze / 你好 Breeze | 首選 |
+| sherpa-onnx KWS zh-en 3M | Jetson | Hey Breeze / 你好小布 | 首選 |
 | sherpa-onnx KWS zh-en 3M | Jetson | 小布小布 | 中文測試 |
 | ESP-SR WakeNet | ESP32-S3 | 內建中文詞 | 低功耗對照 |
 | microWakeWord | ESP32-S3 | Hey Breeze | 全開源對照 |
@@ -668,7 +668,7 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
 ### 短期（1–2 週）
 
 1. 在 Jetson 上做 sherpa-onnx KWS PoC。
-2. 測「Hey Breeze」「你好 Breeze」「小布小布」三個詞。
+2. 測「Hey Breeze」「你好小布」「小布小布」三個詞。
 3. 量測 CPU、延遲、誤觸率。
 4. 整合 `--wake` 模式與 Breeze ASR 25。
 

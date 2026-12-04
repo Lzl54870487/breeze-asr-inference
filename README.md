@@ -30,7 +30,7 @@ pixi run python run.py
 
 ## 使用方式
 
-本專案提供五種操作模式，可依需求選擇。
+本專案提供六種操作模式，可依需求選擇。
 
 ---
 
@@ -164,6 +164,41 @@ pixi run python run.py --file recording.m4a
 
 ---
 
+### 6. 喚醒詞 + 多用戶聲紋（`--wake`）
+
+持續監聽喚醒詞；偵測到後先用聲紋確認是哪一位已註冊使用者，通過後才啟動 Breeze ASR 25。這是 v1 的「共用喚醒詞 + 每人聲紋」模式。
+
+```bash
+# 第一次使用：互動註冊；會自動下載 KWS 與聲紋模型（約 58MB）
+pixi run python run.py --enroll alice
+
+# 也可以用現有音檔註冊
+pixi run python run.py --enroll alice --enroll-files a1.wav a2.wav a3.wav
+
+# 查看已註冊使用者
+pixi run python run.py --users
+
+# 啟動喚醒詞模式
+pixi run python run.py --wake
+
+# 中文喚醒詞（需先以此關鍵詞註冊）
+pixi run python run.py --keyword ni_hao_xiaobu --enroll alice
+pixi run python run.py --keyword ni_hao_xiaobu --wake
+```
+
+支援的喚醒詞：
+
+| 參數 | 喚醒詞 |
+|---|---|
+| `hey_breeze`（預設） | Hey Breeze |
+| `ni_hao_xiaobu` | 你好小布 |
+
+聲紋資料預設存在 `~/.breeze_stt/users.json`；只儲存 embedding，不儲存原始音檔。模型下載到專案下的 `models/`（已加入 `.gitignore`）。
+
+> **注意**：聲紋不是高安全性的密碼。若產品需要「只有本人」的資安等級，需額外加 anti-spoofing 或第二因素驗證。
+
+---
+
 ### 參數參考
 
 | 參數 | 型別 | 預設值 | 說明 |
@@ -173,6 +208,19 @@ pixi run python run.py --file recording.m4a
 | `--list-devices` | flag | — | 列出可用裝置後結束，不執行辨識 |
 | `--file` | str | — | 音檔路徑（指定後跳過麥克風錄音） |
 | `--compute-type` | str | `float16` | 推論精度：`float16`/`int8_float16`/`int8`；低 VRAM 建議 `int8_float16` |
+| `--wake` | flag | — | 持續監聽喚醒詞，通過聲紋後啟動 ASR |
+| `--enroll` | str | — | 註冊使用者聲紋 |
+| `--enroll-files` | list | — | 以現有音檔註冊（需搭配 `--enroll`） |
+| `--enroll-count` | int | `3` | 互動註冊錄音次數 |
+| `--users` | flag | — | 列出已註冊使用者 |
+| `--delete-user` | str | — | 刪除已註冊使用者 |
+| `--keyword` | str | 沿用註冊詞／`hey_breeze` | 喚醒詞：`hey_breeze` 或 `ni_hao_xiaobu` |
+| `--threshold` | float | `0.6` | 聲紋相似度門檻 |
+| `--margin` | float | `0.1` | 第一名與第二名的分數差 |
+| `--silence` | float | `0.8` | 指令結束的靜音秒數 |
+| `--max-command` | float | `10` | 指令最長秒數 |
+| `--data-dir` | str | `~/.breeze_stt` | 使用者聲紋資料目錄 |
+| `--models-dir` | str | `./models` | KWS／聲紋模型目錄 |
 
 > **注意**：`--file` 與 `--device`／`--duration` 互斥；同時指定會直接顯示參數錯誤，不會忽略。
 
@@ -266,6 +314,7 @@ bash install_linux.sh
 |---|---|
 | `faster-whisper >=1.1.0` | CTranslate2 推論引擎（含模型載入、特徵提取、解碼） |
 | `soundfile >=0.12.0` | 音檔讀取（支援 wav、flac、ogg、mp3 等格式） |
+| `sherpa-onnx >=2.0.3` | KWS 與多用戶聲紋（speaker embedding） |
 
 ---
 
@@ -350,7 +399,7 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 breeze-asr-inference/
 ├── .git/                  # Git 版本控制
 ├── .gitattributes         # 統一換行格式（文字檔 LF、腳本 LF）
-├── .gitignore             # 排除 .pixi/、.venv/、__pycache__、*.wav、產出物等
+├── .gitignore             # 排除 .pixi/、.venv/、models/、__pycache__、*.wav、產出物等
 ├── .pixi/                 # pixi 虛擬環境（自動產生，不納入版本控制）
 ├── install_linux.sh       # Linux 一鍵安裝腳本
 ├── LICENSE                # Apache 2.0 授權
@@ -358,7 +407,12 @@ breeze-asr-inference/
 ├── pixi.lock              # 依賴鎖定檔（pixi 自動管理）
 ├── README.md              # 本文件
 ├── requirements-linux.txt # Linux pip 依賴清單
-└── run.py                 # 主程式
+├── run.py                 # 主程式（ASR／喚醒詞／註冊 CLI）
+├── wake_engine.py         # KWS 引擎與模型下載
+├── voiceprint.py          # 多用戶聲紋註冊與 1:N 比對
+├── docs/                  # 調查與設計文件
+├── tests/                 # 單元測試
+└── models/                # 自動下載的模型（不納入版控）
 ```
 
 > `test.wav` 是本機測試用音檔，因含個人語音內容不納入版控；請以 `--file` 指定自己的音檔。
@@ -368,6 +422,8 @@ breeze-asr-inference/
 ```
 main()
 ├── 解析命令列參數
+├── --users / --enroll / --delete-user：多用戶聲紋管理
+├── --wake：KWS → 聲紋驗證 → Breeze ASR 25
 ├── 載入音檔（soundfile，失敗時改用 ffmpeg）或麥克風錄音（sounddevice）
 ├── 音訊重採樣至 16 kHz（麥克風不支援 16 kHz 時自動改用裝置預設取樣率）
 ├── 載入模型（WhisperModel, faster-whisper）

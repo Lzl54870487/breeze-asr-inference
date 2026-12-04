@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 if sys.platform == "win32":
@@ -275,6 +276,297 @@ def transcribe(model, audio):
     return "".join(segment.text for segment in segments)
 
 
+def _data_dir(args):
+    from wake_engine import DEFAULT_DATA_DIR
+
+    return Path(args.data_dir).expanduser() if args.data_dir else DEFAULT_DATA_DIR
+
+
+def _models_dir(args):
+    from wake_engine import DEFAULT_MODELS_DIR
+
+    return Path(args.models_dir).expanduser() if args.models_dir else DEFAULT_MODELS_DIR
+
+
+def run_users(args):
+    from voiceprint import UserStore
+
+    store = UserStore(_data_dir(args) / "users.json")
+    if not store.users:
+        print("尚未註冊任何使用者。")
+        return 0
+
+    print("=== 已註冊使用者 ===")
+    print(f"{'使用者':<20} {'聲紋數':>6} {'門檻':>6} {'喚醒詞':<18} 更新時間")
+    for name in sorted(store.users):
+        record = store.users[name]
+        keyword = record.get("keyword") or "-"
+        updated = (record.get("updated_at") or "")[:19].replace("T", " ")
+        print(
+            f"{name:<20} {len(record.get('embeddings', [])):>6}"
+            f" {float(record.get('threshold', 0.6)):>6.2f} {keyword:<18} {updated}"
+        )
+    print()
+    print(f"資料檔：{store.path}")
+    return 0
+
+
+def run_delete_user(args):
+    from voiceprint import UserStore
+
+    store = UserStore(_data_dir(args) / "users.json")
+    if store.remove(args.delete_user):
+        print(f"已刪除使用者：{args.delete_user}")
+        return 0
+    print(f"找不到使用者：{args.delete_user}", file=sys.stderr)
+    return 1
+
+
+def _pairwise_similarity(embeddings):
+    vectors = [np.asarray(item, dtype=np.float32) for item in embeddings]
+    values = []
+    for i in range(len(vectors)):
+        for j in range(i + 1, len(vectors)):
+            values.append(float(np.dot(vectors[i], vectors[j])))
+    return values
+
+
+def run_enroll(args):
+    from voiceprint import SpeakerVerifier, UserStore
+    from wake_engine import DEFAULT_KEYWORD, WAKE_WORDS, ensure_models
+
+    models = ensure_models(_models_dir(args))
+    verifier = SpeakerVerifier(models.speaker_model)
+    keyword = args.keyword or DEFAULT_KEYWORD
+    display = WAKE_WORDS[keyword]["display"]
+
+    audios = []
+    if args.enroll_files:
+        if len(args.enroll_files) < 2:
+            print("錯誤：--enroll-files 至少需要 2 個音檔。", file=sys.stderr)
+            return 1
+        for path in args.enroll_files:
+            try:
+                audios.append(load_audio(path))
+                print(f"  已載入 {path}")
+            except (FileNotFoundError, RuntimeError) as exc:
+                print(f"錯誤：{exc}", file=sys.stderr)
+                return 1
+    else:
+        if not sys.stdin.isatty():
+            print(
+                "錯誤：非互動環境無法錄音，請改用 --enroll-files 指定音檔。",
+                file=sys.stderr,
+            )
+            return 1
+        device = args.device
+        if device is None:
+            device = select_device()
+        for index in range(args.enroll_count):
+            try:
+                input(
+                    f"[{index + 1}/{args.enroll_count}] 按 Enter 後說「{display}」..."
+                )
+            except EOFError:
+                print("已取消註冊。", file=sys.stderr)
+                return 1
+            try:
+                audios.append(record_audio(2.0, device=device))
+            except (sd.PortAudioError, ValueError) as exc:
+                print(f"錯誤：{exc}", file=sys.stderr)
+                return 1
+
+    try:
+        embeddings = [verifier.embed(audio, TARGET_SR) for audio in audios]
+    except (RuntimeError, ValueError) as exc:
+        print(f"錯誤：無法計算聲紋：{exc}", file=sys.stderr)
+        return 1
+
+    similarities = _pairwise_similarity(embeddings)
+    if similarities:
+        print(
+            "註冊音相似度："
+            f"平均 {sum(similarities) / len(similarities):.3f}，"
+            f"最低 {min(similarities):.3f}"
+        )
+        if min(similarities) < 0.5:
+            print("警告：註冊音之間差異較大，建議在安靜環境重錄。")
+
+    store = UserStore(_data_dir(args) / "users.json")
+    store.add(
+        args.enroll,
+        embeddings,
+        threshold=args.threshold,
+        keyword=keyword,
+    )
+    print(f"已註冊使用者：{args.enroll}（{len(embeddings)} 個聲紋）")
+    print(f"資料檔：{store.path}")
+    return 0
+
+
+def _rms(samples):
+    if samples.size == 0:
+        return 0.0
+    return float(np.sqrt(np.mean(np.square(samples))))
+
+
+def _capture_command(stream, initial, sample_rate=TARGET_SR, silence=0.8, max_seconds=10.0):
+    """Collect audio after a trigger until the speaker pauses."""
+    block = int(0.1 * sample_rate)
+    frames = [np.asarray(initial, dtype=np.float32).reshape(-1)]
+    silent_blocks = 0
+    waited_blocks = 0
+    speaking = False
+    silence_limit = max(1, int(round(silence / 0.1)))
+    max_blocks = max(1, int(round(max_seconds / 0.1)))
+
+    for _ in range(max_blocks):
+        data, _overflow = stream.read(block)
+        chunk = np.asarray(data, dtype=np.float32).reshape(-1)
+        frames.append(chunk)
+        level = _rms(chunk)
+
+        if level >= 0.01:
+            speaking = True
+            silent_blocks = 0
+        elif speaking:
+            silent_blocks += 1
+            if silent_blocks >= silence_limit:
+                break
+        else:
+            waited_blocks += 1
+            if waited_blocks >= 30:
+                break
+
+    return np.concatenate(frames), speaking
+
+
+def run_wake(args):
+    from voiceprint import SpeakerVerifier, UserStore
+    from wake_engine import DEFAULT_KEYWORD, WAKE_WORDS, WakeWordEngine, ensure_models
+
+    data_dir = _data_dir(args)
+    store = UserStore(data_dir / "users.json")
+    if not store.users:
+        print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
+        return 1
+
+    keyword = args.keyword
+    if keyword is None:
+        keywords = {
+            record.get("keyword")
+            for record in store.users.values()
+            if record.get("keyword")
+        }
+        if len(keywords) == 1:
+            keyword = next(iter(keywords))
+        elif len(keywords) > 1:
+            print(
+                "已註冊使用者使用了不同的喚醒詞，請以 --keyword 指定。",
+                file=sys.stderr,
+            )
+            return 1
+        else:
+            keyword = DEFAULT_KEYWORD
+
+    models = ensure_models(_models_dir(args))
+    engine = WakeWordEngine(
+        models_dir=_models_dir(args),
+        data_dir=data_dir,
+        keyword=keyword,
+    )
+    verifier = SpeakerVerifier(models.speaker_model)
+    display = WAKE_WORDS[keyword]["display"]
+
+    ring = deque(maxlen=20)  # 20 x 100ms = 2 seconds
+    block = int(0.1 * TARGET_SR)
+    asr_model = None
+
+    print("===== 喚醒詞模式 =====")
+    print(f"喚醒詞：{display}")
+    print(f"已註冊使用者：{', '.join(sorted(store.users))}")
+    print("持續監聽中，按 Ctrl+C 結束。\n")
+
+    try:
+        with sd.InputStream(
+            samplerate=TARGET_SR,
+            channels=1,
+            dtype="float32",
+            device=args.device,
+        ) as stream:
+            while True:
+                data, _overflow = stream.read(block)
+                chunk = np.asarray(data, dtype=np.float32).reshape(-1)
+                ring.append(chunk)
+
+                hit = engine.accept(chunk)
+                if not hit:
+                    continue
+
+                print(f"\n偵測到喚醒詞：{hit}", flush=True)
+                pre_audio = np.concatenate(list(ring))
+                verify_audio = pre_audio[-int(1.5 * TARGET_SR):]
+                if verify_audio.size < int(0.5 * TARGET_SR):
+                    print("音訊太短，忽略。", file=sys.stderr)
+                    engine.reset()
+                    ring.clear()
+                    continue
+
+                try:
+                    embedding = verifier.embed(verify_audio, TARGET_SR)
+                except (RuntimeError, ValueError) as exc:
+                    print(f"聲紋計算失敗：{exc}", file=sys.stderr)
+                    engine.reset()
+                    ring.clear()
+                    continue
+                user, score, scores = store.identify(
+                    embedding,
+                    threshold=args.threshold,
+                    margin=args.margin,
+                )
+                if user is None:
+                    top = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:3]
+                    detail = ", ".join(f"{name}={value:.3f}" for name, value in top)
+                    print(
+                        f"未通過聲紋驗證（最高分 {score:.3f}"
+                        + (f"；{detail}" if detail else "")
+                        + "），忽略。",
+                        file=sys.stderr,
+                    )
+                    engine.reset()
+                    ring.clear()
+                    continue
+
+                print(f"使用者：{user}（相似度 {score:.3f}）", flush=True)
+                asr_prefix = pre_audio[-int(0.5 * TARGET_SR):]
+                audio, spoke = _capture_command(
+                    stream,
+                    asr_prefix,
+                    silence=args.silence,
+                    max_seconds=args.max_command,
+                )
+                if not spoke:
+                    print("沒有收到指令音訊。", file=sys.stderr)
+                else:
+                    try:
+                        if asr_model is None:
+                            print("載入 Breeze ASR 25...", file=sys.stderr)
+                            asr_model = load_model(args.compute_type)
+                        text = transcribe(asr_model, audio)
+                        print("\n=== 辨識結果 ===")
+                        print(text)
+                        print("================\n")
+                    except Exception as exc:
+                        print(f"錯誤：ASR 失敗：{exc}", file=sys.stderr)
+
+                engine.reset()
+                ring.clear()
+    except sd.PortAudioError as exc:
+        print(f"錯誤：無法開啟麥克風：{exc}", file=sys.stderr)
+        print("請確認裝置支援 16kHz，或先以 --list-devices 檢查。", file=sys.stderr)
+        return 1
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Breeze ASR 25 - 麥克風／音檔語音辨識")
     parser.add_argument("--duration", type=int, default=None,
@@ -288,12 +580,71 @@ def build_parser():
     parser.add_argument("--compute-type", type=str, default="float16",
                         choices=["float16", "int8_float16", "int8"],
                         help="模型推論精度（預設 float16；VRAM 不足可用 int8_float16）")
+    parser.add_argument("--wake", action="store_true",
+                        help="持續監聽喚醒詞，通過聲紋驗證後啟動 ASR")
+    parser.add_argument("--enroll", metavar="USER", default=None,
+                        help="註冊使用者聲紋")
+    parser.add_argument("--enroll-files", nargs="+", metavar="WAV", default=None,
+                        help="以現有音檔註冊（需搭配 --enroll）")
+    parser.add_argument("--enroll-count", type=int, default=3,
+                        help="互動註冊錄音次數（預設 3）")
+    parser.add_argument("--users", action="store_true",
+                        help="列出已註冊使用者")
+    parser.add_argument("--delete-user", metavar="USER", default=None,
+                        help="刪除已註冊使用者")
+    parser.add_argument("--keyword", choices=["hey_breeze", "ni_hao_xiaobu"],
+                        default=None,
+                        help="喚醒詞（預設沿用註冊時的喚醒詞，否則 hey_breeze）")
+    parser.add_argument("--threshold", type=float, default=0.6,
+                        help="聲紋相似度門檻（預設 0.6）")
+    parser.add_argument("--margin", type=float, default=0.1,
+                        help="第一名與第二名的最小分數差（預設 0.1）")
+    parser.add_argument("--silence", type=float, default=0.8,
+                        help="指令結束的靜音秒數（預設 0.8）")
+    parser.add_argument("--max-command", type=float, default=10.0,
+                        help="指令最長秒數（預設 10）")
+    parser.add_argument("--data-dir", type=str, default=None,
+                        help="使用者資料目錄（預設 ~/.breeze_stt）")
+    parser.add_argument("--models-dir", type=str, default=None,
+                        help="模型目錄（預設 ./models）")
     return parser
 
 
 def main():
     parser = build_parser()
     args = parser.parse_args()
+
+    mode_count = sum(
+        bool(value)
+        for value in (args.wake, args.enroll, args.users, args.delete_user)
+    )
+    if mode_count > 1:
+        parser.error("--wake、--enroll、--users、--delete-user 只能擇一使用")
+    if args.enroll_files and not args.enroll:
+        parser.error("--enroll-files 必須搭配 --enroll")
+    if args.file and (args.wake or args.enroll or args.users or args.delete_user):
+        parser.error("--file 不能與喚醒詞／聲紋模式同時使用")
+    if not 0.0 < args.threshold <= 1.0:
+        parser.error("--threshold 必須在 0 到 1 之間")
+    if not 0.0 <= args.margin <= 1.0:
+        parser.error("--margin 必須在 0 到 1 之間")
+    if args.enroll_count < 2:
+        parser.error("--enroll-count 至少為 2")
+    if args.silence <= 0 or args.max_command <= 0:
+        parser.error("--silence 與 --max-command 必須大於 0")
+
+    try:
+        if args.users:
+            return run_users(args)
+        if args.delete_user:
+            return run_delete_user(args)
+        if args.enroll:
+            return run_enroll(args)
+        if args.wake:
+            return run_wake(args)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"錯誤：{exc}", file=sys.stderr)
+        return 1
 
     if args.list_devices:
         return 0 if list_devices() > 0 else 1

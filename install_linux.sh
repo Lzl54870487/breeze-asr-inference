@@ -39,7 +39,7 @@ python -m pip install --upgrade -r requirements-linux.txt
 
 echo ""
 echo "驗證套件..."
-python -c "import faster_whisper, sounddevice, soundfile, numpy; print('套件匯入 OK')"
+python -c "import faster_whisper, sherpa_onnx, sounddevice, soundfile, numpy; print('套件匯入 OK')"
 
 if [ "$(uname -m)" = "aarch64" ]; then
   echo "提示：Jetson／aarch64 需確認 CTranslate2 具備 CUDA 支援，否則會自動退回 CPU（速度很慢）。"

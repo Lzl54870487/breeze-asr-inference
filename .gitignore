@@ -2,6 +2,9 @@
 .pixi/
 .venv/
 
+# Downloaded KWS / speaker models
+models/
+
 # Python cache
 __pycache__/
 *.pyc

@@ -3,7 +3,7 @@
 > 文件版本：0.1  
 > 日期：2026-12-05  
 > 專案：`STT_test` / breeze-asr-inference  
-> 狀態：需求規劃 + 本機可行性 PoC；尚未整合進 `run.py`  
+> 狀態：v1 CLI 已整合（`--wake`／`--enroll`／`--users`）；Jetson 尚未實測
 > 關聯文件：`docs/kws-always-on-research-2026-12-05.md`
 
 ---
@@ -15,7 +15,7 @@
 1. **不需要更換 KWS 或 ASR 技術。** 目前選定的 sherpa-onnx KWS 與 Breeze ASR 25 都可以沿用。
 2. **需要新增「聲紋辨識／說話者驗證」模組。** sherpa-onnx 本身就有 `SpeakerEmbeddingExtractor` 與 `SpeakerEmbeddingManager`，不需要引入新的推論框架。
 3. **建議 v1 採用「共用喚醒詞 + 每人聲紋」**，也就是類似 Google Voice Match 的做法：
-   - 所有人說同一句「Hey Breeze」或「你好 Breeze」。
+   - 所有人說同一句「Hey Breeze」或「你好小布」。
    - KWS 負責偵測喚醒詞。
    - 聲紋模型負責判斷「這是哪一位已註冊使用者」。
    - 只有比對成功才啟動 ASR。
@@ -46,6 +46,30 @@
 | 短音訊測試 | 0.8 秒截斷仍 7/7，但樣本數很小，不能當成正式結論 |
 
 > 注意：以上是本機 x86 的初步驗證，不能直接推論 Jetson 的延遲與功耗；樣本也只有 3 位說話者、7 段測試音，統計意義有限。
+
+### v1 已實作
+
+```bash
+pixi run python run.py --users
+pixi run python run.py --enroll alice
+pixi run python run.py --wake
+pixi run python run.py --keyword ni_hao_xiaobu --wake
+```
+
+實作檔案：
+
+- `wake_engine.py`：KWS 引擎、模型下載、喚醒詞定義
+- `voiceprint.py`：聲紋 embedding、使用者資料庫、1:N 比對
+- `run.py`：`--enroll`／`--users`／`--delete-user`／`--wake`
+- `--wake` 未指定 `--keyword` 時，會沿用註冊時的喚醒詞
+- 已用假麥克風串流模擬「Hey Breeze + 指令」，KWS → 聲紋 → ASR 路徑通過
+- 已用假麥克風串流模擬「你好小布 + 指令」，中文 KWS → 聲紋 → ASR 路徑通過
+
+喚醒詞測試結果：
+
+- 英文 `Hey Breeze`：TTS 測試命中
+- 純中文 `你好小布`：TTS 測試命中
+- 中英混合 `你好 Breeze`：TTS 測試未命中；v1 先不支援，避免不可靠的預設值
 
 ---
 
@@ -622,10 +646,10 @@ RTF 約 0.02–0.03（KWS）；聲紋約 0.01–0.02。Jetson 上預期較慢，
 
 ### Phase 2：加入聲紋
 
-- [ ] `--enroll` 註冊流程
-- [ ] `--users` 管理
-- [ ] `--wake` KWS + SV + ASR
-- [ ] threshold / margin 校準
+- [x] `--enroll` 註冊流程（本機 CLI）
+- [x] `--users` 管理（本機 CLI）
+- [x] `--wake` KWS + SV + ASR（本機 CLI）
+- [ ] threshold / margin 校準（需真實資料）
 
 ### Phase 3：多用戶與 UX
 
