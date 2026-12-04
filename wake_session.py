@@ -1,0 +1,145 @@
+"""Always-on wake-word session: KWS -> speaker verification -> ASR."""
+
+from __future__ import annotations
+
+import sys
+from collections import deque
+
+import numpy as np
+import sounddevice as sd
+
+from audio import CommandRecorder, TARGET_SR
+from asr_engine import AsrEngine
+from voiceprint import SpeakerVerifier, UserStore
+from wake_engine import WakeWord, WakeWordEngine
+
+
+class WakeSession:
+    """Own the streaming loop and its per-trigger state."""
+
+    def __init__(
+        self,
+        *,
+        engine: WakeWordEngine,
+        verifier: SpeakerVerifier,
+        store: UserStore,
+        asr: AsrEngine,
+        wake_word: WakeWord,
+        device: int | None = None,
+        threshold: float | None = None,
+        margin: float = 0.1,
+        silence: float = 0.8,
+        max_command: float = 10.0,
+        sample_rate: int = TARGET_SR,
+    ) -> None:
+        self.engine = engine
+        self.verifier = verifier
+        self.store = store
+        self.asr = asr
+        self.wake_word = wake_word
+        self.device = device
+        self.threshold = threshold
+        self.margin = margin
+        self.sample_rate = sample_rate
+        self.recorder = CommandRecorder(silence=silence, max_seconds=max_command)
+
+    def run(self) -> int:
+        if not self.store.users:
+            print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
+            return 1
+
+        block = max(1, int(0.1 * self.sample_rate))
+        ring = deque(maxlen=20)  # 2 seconds
+        print("===== 喚醒詞模式 =====")
+        print(f"喚醒詞：{self.wake_word.display}")
+        print(f"已註冊使用者：{', '.join(sorted(self.store.users))}")
+        print("持續監聽中，按 Ctrl+C 結束。\n")
+
+        try:
+            with sd.InputStream(
+                samplerate=self.sample_rate,
+                channels=1,
+                dtype="float32",
+                device=self.device,
+            ) as stream:
+                while True:
+                    data, _overflow = stream.read(block)
+                    chunk = np.asarray(data, dtype=np.float32).reshape(-1)
+                    ring.append(chunk)
+
+                    hit = self.engine.accept(chunk, self.sample_rate)
+                    if not hit:
+                        continue
+
+                    print(f"\n偵測到喚醒詞：{hit}", flush=True)
+                    pre_audio = np.concatenate(list(ring))
+                    verify_audio = pre_audio[-int(1.5 * self.sample_rate):]
+                    if verify_audio.size < int(0.5 * self.sample_rate):
+                        print("音訊太短，忽略。", file=sys.stderr)
+                        self._reset(ring)
+                        continue
+
+                    try:
+                        embedding = self.verifier.embed(verify_audio, self.sample_rate)
+                    except (RuntimeError, ValueError) as exc:
+                        print(f"聲紋計算失敗：{exc}", file=sys.stderr)
+                        self._reset(ring)
+                        continue
+
+                    user, score, scores = self.store.identify(
+                        embedding,
+                        threshold=self.threshold,
+                        margin=self.margin,
+                    )
+                    if user is None:
+                        top = sorted(
+                            scores.items(),
+                            key=lambda item: item[1],
+                            reverse=True,
+                        )[:3]
+                        detail = ", ".join(f"{name}={value:.3f}" for name, value in top)
+                        print(
+                            f"未通過聲紋驗證（最高分 {score:.3f}"
+                            + (f"；{detail}" if detail else "")
+                            + "），忽略。",
+                            file=sys.stderr,
+                        )
+                        self._reset(ring)
+                        continue
+
+                    print(
+                        f"使用者：{user}（相似度 {score:.3f}）",
+                        flush=True,
+                    )
+                    asr_prefix = pre_audio[-int(0.5 * self.sample_rate):]
+                    audio, spoke = self.recorder.record(
+                        stream,
+                        asr_prefix,
+                        self.sample_rate,
+                    )
+                    if not spoke:
+                        print("沒有收到指令音訊。", file=sys.stderr)
+                    else:
+                        try:
+                            if not self.asr.loaded:
+                                print("載入 Breeze ASR 25...", file=sys.stderr)
+                            text = self.asr.transcribe(audio)
+                            print("\n=== 辨識結果 ===")
+                            print(text)
+                            print("================\n")
+                        except Exception as exc:
+                            print(f"錯誤：ASR 失敗：{exc}", file=sys.stderr)
+
+                    self._reset(ring)
+        except sd.PortAudioError as exc:
+            print(f"錯誤：無法開啟麥克風：{exc}", file=sys.stderr)
+            print(
+                "請確認裝置支援 16kHz，或先以 --list-devices 檢查。",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+
+    def _reset(self, ring) -> None:
+        self.engine.reset()
+        ring.clear()

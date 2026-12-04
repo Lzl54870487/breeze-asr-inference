@@ -199,6 +199,18 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 
 ---
 
+### 效能調整
+
+| 目標 | 設定 |
+|---|---|
+| 降低 VRAM | `--compute-type int8_float16` 或 `int8` |
+| 降低 ASR 延遲 | 降低 `--beam-size`（例如 3，準確率可能略降） |
+| 降低喚醒 CPU | KWS 使用 int8 chunk-8；`--kws-threads 1` |
+| 聲紋加速 | `--sv-threads` 依 CPU 核心數調整 |
+| 避免 ASR 常駐 | 預設只在通過聲紋後載入 Breeze ASR 25 |
+
+---
+
 ### 參數參考
 
 | 參數 | 型別 | 預設值 | 說明 |
@@ -208,6 +220,10 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `--list-devices` | flag | — | 列出可用裝置後結束，不執行辨識 |
 | `--file` | str | — | 音檔路徑（指定後跳過麥克風錄音） |
 | `--compute-type` | str | `float16` | 推論精度：`float16`/`int8_float16`/`int8`；低 VRAM 建議 `int8_float16` |
+| `--beam-size` | int | `5` | ASR beam search 大小 |
+| `--asr-threads` | int | `4` | ASR CPU fallback 使用的 threads |
+| `--kws-threads` | int | `1` | KWS 推論 threads |
+| `--sv-threads` | int | `1` | 聲紋推論 threads |
 | `--wake` | flag | — | 持續監聽喚醒詞，通過聲紋後啟動 ASR |
 | `--enroll` | str | — | 註冊使用者聲紋 |
 | `--enroll-files` | list | — | 以現有音檔註冊（需搭配 `--enroll`） |
@@ -215,7 +231,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `--users` | flag | — | 列出已註冊使用者 |
 | `--delete-user` | str | — | 刪除已註冊使用者 |
 | `--keyword` | str | 沿用註冊詞／`hey_breeze` | 喚醒詞：`hey_breeze` 或 `ni_hao_xiaobu` |
-| `--threshold` | float | `0.6` | 聲紋相似度門檻 |
+| `--threshold` | float | 每人註冊門檻 | 聲紋相似度門檻；指定時覆蓋個人門檻 |
 | `--margin` | float | `0.1` | 第一名與第二名的分數差 |
 | `--silence` | float | `0.8` | 指令結束的靜音秒數 |
 | `--max-command` | float | `10` | 指令最長秒數 |
@@ -329,6 +345,8 @@ bash install_linux.sh
 | **推論設備** | NVIDIA GPU（CUDA；無法使用時自動回退 CPU） |
 | **授權** | Apache 2.0 |
 
+> **名詞釐清**：Breeze ASR 25 是模型；faster-whisper 是載入 CTranslate2 轉換檔的推論引擎，不是另一個模型。
+
 ### 模型特色
 
 - 針對**台灣國語口音**進行微調
@@ -408,8 +426,12 @@ breeze-asr-inference/
 ├── README.md              # 本文件
 ├── requirements-linux.txt # Linux pip 依賴清單
 ├── run.py                 # 主程式（ASR／喚醒詞／註冊 CLI）
-├── wake_engine.py         # KWS 引擎與模型下載
-├── voiceprint.py          # 多用戶聲紋註冊與 1:N 比對
+├── audio.py               # 音訊擷取、重採樣、ffmpeg 解碼、VAD
+├── asr_engine.py          # Breeze ASR 25 / faster-whisper 封裝
+├── enrollment.py          # 聲紋註冊流程
+├── wake_engine.py         # KWS 引擎、模型管理、喚醒詞定義
+├── wake_session.py        # always-on 喚醒 → 聲紋 → ASR 流程
+├── voiceprint.py          # 聲紋 embedding、使用者資料庫、1:N 比對
 ├── docs/                  # 調查與設計文件
 ├── tests/                 # 單元測試
 └── models/                # 自動下載的模型（不納入版控）
@@ -420,15 +442,18 @@ breeze-asr-inference/
 ### `run.py` 架構
 
 ```
-main()
-├── 解析命令列參數
-├── --users / --enroll / --delete-user：多用戶聲紋管理
-├── --wake：KWS → 聲紋驗證 → Breeze ASR 25
-├── 載入音檔（soundfile，失敗時改用 ffmpeg）或麥克風錄音（sounddevice）
-├── 音訊重採樣至 16 kHz（麥克風不支援 16 kHz 時自動改用裝置預設取樣率）
-├── 載入模型（WhisperModel, faster-whisper）
-├── 模型推論（transcribe, beam_size=5, language=zh）
-└── 輸出結果 + 各環節計時
+run.py（CLI）
+├── --users / --delete-user → UserStore
+├── --enroll → EnrollmentService + SpeakerVerifier
+├── --wake → WakeSession（KWS → 聲紋 → ASR）
+└── --file / 麥克風 → AsrEngine
+
+audio.py        → AudioClip / resample / CommandRecorder / ffmpeg fallback
+asr_engine.py   → AsrEngine（lazy load、CUDA→CPU fallback、clean transcript）
+wake_engine.py  → ModelManager / WakeWord / WakeWordEngine
+voiceprint.py   → SpeakerVerifier / UserStore
+wake_session.py → always-on 串流與 pre-roll
+enrollment.py   → 互動與檔案註冊
 ```
 
 ---

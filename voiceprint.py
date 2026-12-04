@@ -12,6 +12,7 @@ import numpy as np
 
 DEFAULT_DATA_DIR = Path.home() / ".breeze_stt"
 DEFAULT_USERS_FILE = "users.json"
+SCHEMA_VERSION = 1
 
 
 def normalize_embedding(embedding: Iterable[float]) -> np.ndarray:
@@ -65,7 +66,7 @@ class UserStore:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else DEFAULT_DATA_DIR / DEFAULT_USERS_FILE
-        self._data = {"version": 1, "users": {}}
+        self._data = {"version": SCHEMA_VERSION, "users": {}}
         self.load()
 
     def load(self) -> None:
@@ -73,7 +74,11 @@ class UserStore:
             return
         with self.path.open("r", encoding="utf-8") as handle:
             data = json.load(handle)
-        if not isinstance(data, dict) or not isinstance(data.get("users"), dict):
+        if (
+            not isinstance(data, dict)
+            or data.get("version") != SCHEMA_VERSION
+            or not isinstance(data.get("users"), dict)
+        ):
             raise ValueError(f"使用者資料格式錯誤：{self.path}")
         self._data = data
 
@@ -106,6 +111,8 @@ class UserStore:
         dimensions = {len(item) for item in normalized}
         if len(dimensions) != 1:
             raise ValueError("同一使用者的 embedding 維度不一致")
+        if not 0.0 < threshold <= 1.0:
+            raise ValueError("threshold 必須在 0 到 1 之間")
 
         now = datetime.now(timezone.utc).isoformat()
         existing = self._data["users"].get(user)
@@ -141,9 +148,14 @@ class UserStore:
     def identify(
         self,
         embedding: np.ndarray,
-        threshold: float = 0.6,
+        threshold: float | None = None,
         margin: float = 0.1,
     ) -> tuple[str | None, float, dict[str, float]]:
+        """Return the best user when score and margin checks pass.
+
+        ``threshold=None`` uses the best candidate's stored threshold; this
+        lets each enrolled user keep an individually calibrated value.
+        """
         scores = self.scores(embedding)
         if not scores:
             return None, 0.0, {}
@@ -151,7 +163,13 @@ class UserStore:
         ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
         best_user, best_score = ranked[0]
         second_score = ranked[1][1] if len(ranked) > 1 else -1.0
-        accepted = best_score >= threshold and (
+        if threshold is None:
+            effective_threshold = float(
+                self._data["users"][best_user].get("threshold", 0.6)
+            )
+        else:
+            effective_threshold = float(threshold)
+        accepted = best_score >= effective_threshold and (
             len(ranked) == 1 or best_score - second_score >= margin
         )
         return (best_user if accepted else None), best_score, scores

@@ -26,17 +26,28 @@ SPEAKER_MODEL_NAME = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onn
 DEFAULT_MODELS_DIR = Path(__file__).resolve().parent / "models"
 DEFAULT_DATA_DIR = Path.home() / ".breeze_stt"
 
-WAKE_WORDS = {
-    "hey_breeze": {
-        "tokens": "HH EY1 B R IY1 Z",
-        "tag": "HEY_BREEZE",
-        "display": "Hey Breeze",
-    },
-    "ni_hao_xiaobu": {
-        "tokens": "n ǐ h ǎo x iǎo b ù",
-        "tag": "NI_HAO_XIAOBU",
-        "display": "你好小布",
-    },
+
+@dataclass(frozen=True)
+class WakeWord:
+    key: str
+    tokens: str
+    tag: str
+    display: str
+
+
+WAKE_WORDS: dict[str, WakeWord] = {
+    "hey_breeze": WakeWord(
+        key="hey_breeze",
+        tokens="HH EY1 B R IY1 Z",
+        tag="HEY_BREEZE",
+        display="Hey Breeze",
+    ),
+    "ni_hao_xiaobu": WakeWord(
+        key="ni_hao_xiaobu",
+        tokens="n ǐ h ǎo x iǎo b ù",
+        tag="NI_HAO_XIAOBU",
+        display="你好小布",
+    ),
 }
 DEFAULT_KEYWORD = "hey_breeze"
 
@@ -79,7 +90,10 @@ def _download(url: str, destination: Path, minimum_bytes: int) -> None:
                                 file=sys.stderr,
                             )
                         else:
-                            print(f"  已下載 {received / 1048576:.1f}MB", file=sys.stderr)
+                            print(
+                                f"  已下載 {received / 1048576:.1f}MB",
+                                file=sys.stderr,
+                            )
     except Exception as exc:
         temporary.unlink(missing_ok=True)
         raise RuntimeError(f"下載失敗：{url}（{exc}）") from exc
@@ -91,36 +105,64 @@ def _download(url: str, destination: Path, minimum_bytes: int) -> None:
     temporary.replace(destination)
 
 
-def ensure_models(models_dir: Path | None = None) -> ModelPaths:
-    """Download the KWS and speaker models if they are missing."""
-    models_dir = Path(models_dir) if models_dir else DEFAULT_MODELS_DIR
-    models_dir.mkdir(parents=True, exist_ok=True)
+class ModelManager:
+    """Own model locations and download only what a command needs."""
 
-    kws_dir = models_dir / KWS_DIR_NAME
-    required_kws = [
-        kws_dir / "tokens.txt",
-        kws_dir / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx",
-        kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx",
-        kws_dir / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx",
-    ]
-    if not all(path.is_file() for path in required_kws):
-        archive = models_dir / KWS_ARCHIVE_NAME
+    def __init__(self, models_dir: Path | None = None) -> None:
+        self.models_dir = (
+            Path(models_dir).expanduser() if models_dir else DEFAULT_MODELS_DIR
+        )
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def kws_dir(self) -> Path:
+        return self.models_dir / KWS_DIR_NAME
+
+    @property
+    def speaker_model(self) -> Path:
+        return self.models_dir / SPEAKER_MODEL_NAME
+
+    def _required_kws_files(self) -> list[Path]:
+        return [
+            self.kws_dir / "tokens.txt",
+            self.kws_dir / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx",
+            self.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx",
+            self.kws_dir / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx",
+        ]
+
+    def ensure_kws(self) -> Path:
+        required = self._required_kws_files()
+        if all(path.is_file() for path in required):
+            return self.kws_dir
+
+        archive = self.models_dir / KWS_ARCHIVE_NAME
         _download(KWS_URL, archive, minimum_bytes=20 * 1024 * 1024)
         print("解壓縮 KWS 模型...", file=sys.stderr)
         try:
             with tarfile.open(archive, "r:bz2") as bundle:
-                bundle.extractall(models_dir)
+                bundle.extractall(self.models_dir)
         except (tarfile.TarError, OSError) as exc:
             raise RuntimeError(f"KWS 模型解壓縮失敗：{exc}") from exc
         archive.unlink(missing_ok=True)
 
-    if not all(path.is_file() for path in required_kws):
-        raise RuntimeError("KWS 模型解壓縮後仍缺少必要檔案，請刪除 models/ 後重試。")
+        if not all(path.is_file() for path in required):
+            raise RuntimeError("KWS 模型解壓縮後仍缺少必要檔案，請刪除 models/ 後重試。")
+        return self.kws_dir
 
-    speaker_model = models_dir / SPEAKER_MODEL_NAME
-    _download(SPEAKER_URL, speaker_model, minimum_bytes=10 * 1024 * 1024)
+    def ensure_speaker(self) -> Path:
+        _download(SPEAKER_URL, self.speaker_model, minimum_bytes=10 * 1024 * 1024)
+        return self.speaker_model
 
-    return ModelPaths(kws_dir=kws_dir, speaker_model=speaker_model)
+    def ensure_all(self) -> ModelPaths:
+        return ModelPaths(
+            kws_dir=self.ensure_kws(),
+            speaker_model=self.ensure_speaker(),
+        )
+
+
+def ensure_models(models_dir: Path | None = None) -> ModelPaths:
+    """Backward-compatible helper that ensures both models exist."""
+    return ModelManager(models_dir).ensure_all()
 
 
 def write_keyword_file(data_dir: Path, keyword: str) -> Path:
@@ -131,7 +173,7 @@ def write_keyword_file(data_dir: Path, keyword: str) -> Path:
     data_dir.mkdir(parents=True, exist_ok=True)
     path = data_dir / "keywords.txt"
     word = WAKE_WORDS[keyword]
-    path.write_text(f"{word['tokens']} @{word['tag']}\n", encoding="utf-8")
+    path.write_text(f"{word.tokens} @{word.tag}\n", encoding="utf-8")
     return path
 
 
@@ -140,6 +182,8 @@ class WakeWordEngine:
 
     def __init__(
         self,
+        *,
+        model_paths: ModelPaths | None = None,
         models_dir: Path | None = None,
         data_dir: Path | None = None,
         keyword: str = DEFAULT_KEYWORD,
@@ -152,16 +196,29 @@ class WakeWordEngine:
                 "缺少 sherpa-onnx，請先執行 `pixi install`。"
             ) from exc
 
+        if keyword not in WAKE_WORDS:
+            raise ValueError(f"不支援的喚醒詞：{keyword}")
+        if num_threads < 1:
+            raise ValueError("num_threads 必須大於 0")
+
+        paths = model_paths or ensure_models(models_dir)
         self.keyword = keyword
         self.data_dir = Path(data_dir) if data_dir else DEFAULT_DATA_DIR
-        paths = ensure_models(models_dir)
         keywords_file = write_keyword_file(self.data_dir, keyword)
 
         self._spotter = sherpa_onnx.KeywordSpotter(
             tokens=str(paths.kws_dir / "tokens.txt"),
-            encoder=str(paths.kws_dir / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
-            decoder=str(paths.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"),
-            joiner=str(paths.kws_dir / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
+            encoder=str(
+                paths.kws_dir
+                / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"
+            ),
+            decoder=str(
+                paths.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"
+            ),
+            joiner=str(
+                paths.kws_dir
+                / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"
+            ),
             num_threads=num_threads,
             keywords_file=str(keywords_file),
             provider="cpu",

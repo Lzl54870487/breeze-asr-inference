@@ -58,7 +58,11 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 
 實作檔案：
 
+- `audio.py`：音訊擷取、重採樣、ffmpeg 解碼、CommandRecorder
+- `asr_engine.py`：Breeze ASR 25 推論與文字清理
+- `enrollment.py`：互動與檔案註冊流程
 - `wake_engine.py`：KWS 引擎、模型下載、喚醒詞定義
+- `wake_session.py`：always-on 喚醒 → 聲紋 → ASR 狀態機
 - `voiceprint.py`：聲紋 embedding、使用者資料庫、1:N 比對
 - `run.py`：`--enroll`／`--users`／`--delete-user`／`--wake`
 - `--wake` 未指定 `--keyword` 時，會沿用註冊時的喚醒詞

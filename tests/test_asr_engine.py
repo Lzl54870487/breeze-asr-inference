@@ -1,0 +1,27 @@
+import unittest
+
+import numpy as np
+
+from asr_engine import AsrEngine, clean_transcript
+
+
+class AsrEngineTest(unittest.TestCase):
+    def test_clean_transcript(self):
+        self.assertEqual(clean_transcript("  你好  \n\n 世界 \n"), "你好\n世界")
+
+    def test_empty_audio_does_not_load_model(self):
+        engine = AsrEngine()
+        self.assertEqual(engine.transcribe(np.zeros(0, dtype=np.float32)), "")
+        self.assertFalse(engine.loaded)
+
+    def test_invalid_options(self):
+        with self.assertRaises(ValueError):
+            AsrEngine(compute_type="bad")
+        with self.assertRaises(ValueError):
+            AsrEngine(cpu_threads=0)
+        with self.assertRaises(ValueError):
+            AsrEngine(beam_size=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

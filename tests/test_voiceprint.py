@@ -42,6 +42,18 @@ class UserStoreTest(unittest.TestCase):
         self.assertFalse(self.store.remove("alice"))
         self.assertFalse(self.store.users)
 
+    def test_per_user_threshold_and_override(self):
+        self.store.add("alice", [[1.0, 0.0]], threshold=0.9)
+        user, _score, _scores = self.store.identify(
+            np.array([0.8, 0.6], dtype=np.float32)
+        )
+        self.assertIsNone(user)
+
+        user, _score, _scores = self.store.identify(
+            np.array([0.8, 0.6], dtype=np.float32), threshold=0.5
+        )
+        self.assertEqual(user, "alice")
+
     def test_persists_json(self):
         self.store.add("alice", [[1.0, 0.0]], threshold=0.65, keyword="hey_breeze")
         data = json.loads(self.path.read_text(encoding="utf-8"))
