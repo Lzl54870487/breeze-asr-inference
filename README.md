@@ -228,7 +228,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 
 > **注意**：聲紋不是高安全性的密碼。若產品需要「只有本人」的資安等級，需額外加 anti-spoofing 或第二因素驗證。
 
-通過聲紋後預設會在螢幕右上角顯示「在」toast 約 1.4 秒；可用 `--ack popup` 改成中央彈窗、`--ack text` 只輸出終端文字，或 `--ack none` 關閉提示。
+通過聲紋後預設會在螢幕上方中央顯示「在」toast 約 2.2 秒；可用 `--ack popup` 改成中央彈窗、`--ack text` 只輸出終端文字，或 `--ack none` 關閉提示。
 
 ---
 
@@ -517,6 +517,16 @@ breeze_stt.ack          → AckNotifier
 3. 耳機本身的 absolute volume／AGC。
 
 可檢查：控制台 → 音效 → 通訊 → 選「不執行任何動作」。若只是想避開 MME，也可用 `--device 29`（WASAPI 16kHz）或 `--device 55`（WDM-KS）。
+
+### 使用耳機麥克風時，聲音變悶、變模糊？
+
+這是藍牙耳機切到 **HFP（Hands-Free Profile）** 的正常現象：A2DP 是高音質立體聲，HFP 麥克風模式是單聲道窄頻，所以聽感會變悶。
+
+建議：
+
+- 喚醒輸入改用筆電麥克風，例如 `--device 4`（Intel Microphone Array）；耳機只負責播放，就能維持 A2DP。
+- 換麥克風後，聲紋需要重新註冊；不同麥克風的 embedding 可能不相容（實測耳機麥克風約 0.55，筆電麥克風約 0.76）。
+- 若一定要用耳機麥克風，就只能接受 HFP 的音質與音量變化。
 
 ### 找不到麥克風，或出現 `PortAudioError`
 
