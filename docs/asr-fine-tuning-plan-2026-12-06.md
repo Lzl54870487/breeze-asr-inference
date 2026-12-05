@@ -207,16 +207,10 @@ Whisper 不是 in-context few-shot ASR。用 10–30 句微調會遇到：
 
 - `AsrEngine(initial_prompt=..., hotwords=...)`
 - CLI `--initial-prompt` / `--hotwords`
-- 筆電麥克風可用環境變數固定：
+- 筆電麥克風請用角色名稱，不要固定 index：
 
   ```bash
-  setx BREEZE_STT_DEVICE 4
-  ```
-
-  或在 PowerShell 單次：
-
-  ```powershell
-  $env:BREEZE_STT_DEVICE = "4"
+  breeze-stt --wake --device laptop
   ```
 
 ---

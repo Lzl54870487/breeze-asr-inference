@@ -40,6 +40,7 @@ breeze_stt/
   ack.py                  喚醒回應（「在」toast／popup／beep）
   audio.py                音訊裝置、錄音、重採樣、ffmpeg、CommandRecorder
   asr.py                  AsrEngine（lazy load、CUDA→CPU、轉錄後處理）
+  devices.py              音訊裝置列舉、名稱／角色解析
   wake_engine.py          ModelManager、WakeWord、WakeWordEngine
   voiceprint.py           SpeakerVerifier、UserStore
   wake_session.py         WakeSession（always-on 迴圈、pre-roll、聲紋、ASR）
@@ -56,7 +57,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 封裝驗證：
 
-- `pip wheel . --no-deps` 成功產生 `breeze_stt-0.2.0-py3-none-any.whl`
+- `pip wheel . --no-deps` 成功產生 `breeze_stt-0.3.0-py3-none-any.whl`
 - wheel 在暫存目錄中可獨立 `import breeze_stt`
 - `python -m breeze_stt --help` 可在非專案目錄執行
 - `sounddevice` 改成函式內延遲載入，沒有 PortAudio 時仍可 import 套件與使用 ASR API
@@ -112,7 +113,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 26 個單元測試：
+目前共有 32 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords
@@ -120,6 +121,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 - `test_wake_engine.py`：keyword 檔（含 `xiao_jiang`）、模型路徑
 - `test_run_cli.py`：CLI 預設值與新參數
 - `test_ack.py`：喚醒回應模式與參數驗證
+- `test_devices.py`：index、名稱、laptop／headset 與錯誤解析
 
 另外做過：
 

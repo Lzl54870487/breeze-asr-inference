@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .ack import AckNotifier
 from .asr import AsrEngine, clean_transcript
@@ -15,6 +15,7 @@ from .audio import (
     resample,
     rms,
 )
+from .devices import AudioDevice, AudioDeviceError, AudioDeviceManager
 from .enrollment import EnrollmentService
 from .voiceprint import SpeakerVerifier, UserStore, normalize_embedding
 from .wake_engine import (
@@ -33,6 +34,9 @@ from .wake_session import WakeSession
 
 __all__ = [
     "AckNotifier",
+    "AudioDevice",
+    "AudioDeviceError",
+    "AudioDeviceManager",
     "AsrEngine",
     "CommandRecorder",
     "DEFAULT_DATA_DIR",

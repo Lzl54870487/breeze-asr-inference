@@ -36,6 +36,7 @@ try:
         select_device,
     )
     from .asr import AsrEngine
+    from .devices import AudioDeviceError, AudioDeviceManager
     from .enrollment import EnrollmentService
     from .voiceprint import SpeakerVerifier, UserStore
     from .wake_engine import (
@@ -250,8 +251,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Breeze ASR 25 - 麥克風／音檔語音辨識")
     parser.add_argument("--duration", type=int, default=None,
                         help="固定錄音秒數（未指定則以 Enter 控制開始/結束）")
-    parser.add_argument("--device", type=int, default=None,
-                        help="音訊輸入裝置編號（未指定則互動選擇）")
+    parser.add_argument("--device", type=str, default=None,
+                        help="輸入裝置：index、名稱片段、laptop、headset 或 default")
     parser.add_argument("--list-devices", action="store_true",
                         help="列出可用輸入裝置後結束")
     parser.add_argument("--file", type=str, default=None,
@@ -320,14 +321,6 @@ def main() -> int:
             and not args.list_devices
         )
     )
-    if args.device is None and uses_microphone:
-        configured_device = os.environ.get("BREEZE_STT_DEVICE")
-        if configured_device:
-            try:
-                args.device = int(configured_device)
-            except ValueError:
-                parser.error("BREEZE_STT_DEVICE 必須是裝置編號整數")
-
     mode_count = sum(
         bool(value)
         for value in (args.wake, args.enroll, args.users, args.delete_user)
@@ -360,6 +353,12 @@ def main() -> int:
         parser.error("threads 參數必須大於 0")
     if args.beam_size < 1:
         parser.error("--beam-size 必須大於 0")
+
+    if args.device is not None and uses_microphone:
+        try:
+            args.device = AudioDeviceManager.from_sounddevice().resolve(args.device).index
+        except (AudioDeviceError, OSError) as exc:
+            parser.error(str(exc))
 
     try:
         if args.list_devices:

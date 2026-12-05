@@ -97,7 +97,18 @@ if hit:
 |---|---|
 | `BREEZE_STT_MODELS_DIR` | KWS／聲紋模型目錄 |
 | `BREEZE_STT_DATA_DIR` | 使用者聲紋與 keyword 檔目錄 |
-| `BREEZE_STT_DEVICE` | 預設麥克風裝置編號（例如筆電麥克風 `4`） |
+
+裝置請用 `AudioDeviceManager` 解析，不要依賴固定 index：
+
+```python
+from breeze_stt import AudioDeviceManager
+
+manager = AudioDeviceManager.from_sounddevice()
+device = manager.resolve("laptop")
+print(device.index, device.name, device.hostapi)
+```
+
+`resolve()` 支援 index、名稱片段、`laptop`、`headset`、`default`。
 
 沒有設定時：
 
@@ -110,6 +121,7 @@ if hit:
 需要自訂流程時可直接組合：
 
 - `ModelManager`
+- `AudioDeviceManager`
 - `WakeWordEngine`
 - `SpeakerVerifier`
 - `UserStore`

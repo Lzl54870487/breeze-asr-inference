@@ -1,6 +1,6 @@
 [workspace]
 name = "stt-test"
-version = "0.2.0"
+version = "0.3.0"
 description = "Breeze ASR 25, keyword spotting, and voiceprint toolkit"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64"]

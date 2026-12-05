@@ -74,8 +74,8 @@ pixi run python run.py
 
 **執行流程**：
 
-1. 列出所有可用的音訊輸入裝置（含編號與輸入頻道數）
-2. 提示你輸入欲使用的裝置編號
+1. 列出所有可用的音訊輸入裝置（含 index、host API、輸入頻道數）
+2. 提示你輸入 index、名稱片段、`laptop` 或 `headset`
 3. 按 **Enter** 開始錄音，再按 **Enter** 結束
 4. 載入 Breeze ASR 25 模型（首次會從 HuggingFace 下載約 3GB）
 5. 執行語音辨識
@@ -86,10 +86,11 @@ pixi run python run.py
 ```
 ===== Breeze ASR 25 語音辨識 (faster-whisper) =====
 === 可用的音訊輸入裝置 ===
-  [0] Microphone Array [預設] (輸入頻道: 2)
-  [4] Headset (soundcore Liberty 4 NC) (輸入頻道: 1)
+  [1] Headset (soundcore Liberty 4 NC) [預設] (MME, 1ch)
+  [4] Microphone Array [預設] (MME, 6ch)
+  [29] Headset (soundcore Liberty 4 NC) (Windows WASAPI, 1ch)
 
-請選擇麥克風裝置編號（直接 Enter 使用預設裝置）: 4
+請選擇裝置編號／名稱／laptop／headset（直接 Enter 使用預設裝置）: laptop
 按 Enter 開始錄音...
 錄音中...（48000 Hz，再按 Enter 結束）
 
@@ -107,7 +108,7 @@ pixi run python run.py
 
 ### 2. 列出音訊裝置（`--list-devices`）
 
-預先查看所有可用的麥克風裝置及其編號，不執行辨識。
+預先查看所有可用的麥克風裝置、host API 與 index，不執行辨識。
 
 ```bash
 pixi run python run.py --list-devices
@@ -115,25 +116,25 @@ pixi run python run.py --list-devices
 pixi run list-devices
 ```
 
-**適合情境**：不確定麥克風裝置編號時，先查看再搭配 `--device` 使用。
+**適合情境**：不確定裝置名稱時，先查看再搭配 `--device laptop`、`--device headset` 或名稱片段使用。
 
 **範例**：
 
 ```
 === 可用的音訊輸入裝置 ===
-  [0] Microphone Array (輸入頻道: 2)
-  [4] Headset (soundcore Liberty 4 NC) (輸入頻道: 1)
+  [4] Microphone Array (MME, 6ch)
+  [29] Headset (soundcore Liberty 4 NC) (Windows WASAPI, 1ch)
 ```
 
 ---
 
 ### 3. 指定裝置錄音（`--device`）
 
-已知裝置編號時，跳過互動選擇步驟，直接使用指定麥克風。未指定 `--duration` 時為按鍵控制錄音，指定則為固定秒數。
+已知裝置時，可用 index、名稱片段或角色（`laptop`／`headset`）直接指定麥克風。未指定 `--duration` 時為按鍵控制錄音，指定則為固定秒數。
 
 ```bash
-pixi run python run.py --device 4           # 按鍵控制
-pixi run python run.py --device 4 --duration 30  # 固定 30 秒
+pixi run python run.py --device laptop           # 筆電麥克風，按鍵控制
+pixi run python run.py --device laptop --duration 30  # 固定 30 秒
 ```
 
 **適合情境**：已確定要用哪支麥克風（例如 headset），不想每次都被提示選擇。
@@ -152,7 +153,7 @@ pixi run python run.py
 pixi run python run.py --duration 5
 
 # 固定 30 秒，指定裝置
-pixi run python run.py --device 4 --duration 30
+pixi run python run.py --device laptop --duration 30
 ```
 
 **適合情境**：需要精確控制錄音長度，或希望自動停止不需手動操作。
@@ -254,7 +255,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | 參數 | 型別 | 預設值 | 說明 |
 |---|---|---|---|
 | `--duration` | int | 無（按鍵模式） | 固定錄音秒數；未指定則以 Enter 控制開始/結束 |
-| `--device` | int | — | 音訊裝置編號（未指定則互動選擇） |
+| `--device` | str | 系統預設 | 裝置 index、名稱片段、`laptop`、`headset` 或 `default` |
 | `--list-devices` | flag | — | 列出可用裝置後結束，不執行辨識 |
 | `--file` | str | — | 音檔路徑（指定後跳過麥克風錄音） |
 | `--compute-type` | str | `float16` | 推論精度：`float16`/`int8_float16`/`int8`；低 VRAM 建議 `int8_float16` |
@@ -282,7 +283,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 
 > **注意**：`--file` 與 `--device`／`--duration` 互斥；同時指定會直接顯示參數錯誤，不會忽略。
 
-> 可使用環境變數 `BREEZE_STT_DEVICE=4` 固定使用筆電麥克風，避免每次都輸入 `--device 4`。
+> 建議使用 `--device laptop` 選筆電麥克風；不要依賴固定 index，因為 Windows 重開或藍牙重連後 index 會變。
 
 ---
 
@@ -482,6 +483,7 @@ breeze-asr-inference/
 │   ├── ack.py             # 「在」toast／彈窗／嗶聲
 │   ├── audio.py           # 音訊擷取、重採樣、ffmpeg、VAD
 │   ├── asr.py             # Breeze ASR 25 / faster-whisper
+│   ├── devices.py         # 音訊裝置列舉與名稱／角色解析
 │   ├── enrollment.py      # 聲紋註冊
 │   ├── voiceprint.py      # 聲紋 embedding、使用者資料庫
 │   ├── wake_engine.py     # KWS、模型管理、喚醒詞
@@ -525,7 +527,7 @@ breeze_stt.ack          → AckNotifier
 2. Windows 的「通訊」功能會自動降低其他聲音，結束後恢復，聽起來像音量變大。
 3. 耳機本身的 absolute volume／AGC。
 
-可檢查：控制台 → 音效 → 通訊 → 選「不執行任何動作」。若只是想避開 MME，也可用 `--device 29`（WASAPI 16kHz）或 `--device 55`（WDM-KS）。
+可檢查：控制台 → 音效 → 通訊 → 選「不執行任何動作」。`--device headset` 會優先選 WASAPI 的耳機麥克風，但仍會觸發 HFP。
 
 ### 使用耳機麥克風時，聲音變悶、變模糊？
 
@@ -533,7 +535,7 @@ breeze_stt.ack          → AckNotifier
 
 建議：
 
-- 喚醒輸入改用筆電麥克風，例如 `--device 4`（Intel Microphone Array）；耳機只負責播放，就能維持 A2DP。
+- 喚醒輸入改用筆電麥克風：`--device laptop`（會選 Intel Microphone Array）；耳機只負責播放，就能維持 A2DP。
 - 換麥克風後，聲紋需要重新註冊；不同麥克風的 embedding 可能不相容（實測耳機麥克風約 0.55，筆電麥克風約 0.76）。
 - 若一定要用耳機麥克風，就只能接受 HFP 的音質與音量變化。
 

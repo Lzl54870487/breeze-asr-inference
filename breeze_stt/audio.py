@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from .devices import AudioDeviceError, AudioDeviceManager
+
 TARGET_SR = 16000
 
 
@@ -25,66 +27,39 @@ def _clean_name(name: str) -> str:
 
 
 def list_devices() -> int:
-    sd = _sounddevice()
-    devices = sd.query_devices()
-    try:
-        default_input = sd.default.device[0]
-    except (TypeError, IndexError):
-        default_input = None
-
-    inputs = [
-        (index, device)
-        for index, device in enumerate(devices)
-        if device["max_input_channels"] > 0
-    ]
+    manager = AudioDeviceManager.from_sounddevice()
     print("=== 可用的音訊輸入裝置 ===")
-    if not inputs:
+    if not manager.inputs:
         print("  （找不到輸入裝置，請確認麥克風已連接）")
-    for index, device in inputs:
-        marker = " [預設]" if index == default_input else ""
+    for device in manager.inputs:
+        marker = " [預設]" if device.index == manager.default_input else ""
         print(
-            f"  [{index}] {_clean_name(device['name'])}{marker}"
-            f" (輸入頻道: {device['max_input_channels']})"
+            f"  [{device.index}] {_clean_name(device.name)}{marker}"
+            f" ({device.hostapi}, {device.max_input_channels}ch)"
         )
     print()
-    return len(inputs)
+    return len(manager.inputs)
 
 
 def select_device() -> int:
-    sd = _sounddevice()
+    manager = AudioDeviceManager.from_sounddevice()
     while True:
         if list_devices() == 0:
             raise SystemExit("找不到可用的麥克風裝置。")
         try:
-            raw = input("請選擇麥克風裝置編號（直接 Enter 使用預設裝置）: ").strip()
+            raw = input(
+                "請選擇裝置編號／名稱／laptop／headset"
+                "（直接 Enter 使用預設裝置）: "
+            ).strip()
         except EOFError:
             print()
             raise SystemExit("已取消裝置選擇。") from None
 
-        if not raw:
-            try:
-                default_input = sd.default.device[0]
-            except (TypeError, IndexError):
-                default_input = None
-            if default_input is None or default_input < 0:
-                print("沒有可用的預設裝置，請輸入編號。\n")
-                continue
-            return default_input
-
         try:
-            index = int(raw)
-            info = sd.query_devices(index)
-        except ValueError:
-            print("請輸入數字編號。\n")
+            return manager.resolve(raw).index
+        except AudioDeviceError as exc:
+            print(f"{exc}\n")
             continue
-        except sd.PortAudioError:
-            print("裝置編號不存在，請重新輸入。\n")
-            continue
-
-        if info["max_input_channels"] <= 0:
-            print("此裝置沒有輸入頻道，請重新選擇。\n")
-            continue
-        return index
 
 
 def get_input_samplerate(device: int | None = None) -> int:
