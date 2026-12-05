@@ -617,6 +617,14 @@ CPU 模式仍可執行，但 1.5B 模型推論速度會明顯變慢。
 
 ---
 
+## 備份與還原
+
+專案程式、規範、文件與專案簡介 PPTX 已備份到 GitHub。模型會自動下載，不進 Git；聲紋資料 `~/.breeze_stt/users.json` 含生物特徵，不會上 GitHub，設備還原前請自行私人備份。
+
+完整還原步驟、模型目錄解析順序與跨目錄路徑注意事項見 [`docs/restore-and-path-dependencies.md`](docs/restore-and-path-dependencies.md)。
+
+---
+
 ## 更新日誌
 
 ### 0.5.0（2026-12-06）
