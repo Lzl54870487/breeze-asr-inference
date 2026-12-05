@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tarfile
 import urllib.request
@@ -23,8 +24,20 @@ SPEAKER_URL = (
 )
 SPEAKER_MODEL_NAME = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
-DEFAULT_MODELS_DIR = Path(__file__).resolve().parent / "models"
-DEFAULT_DATA_DIR = Path.home() / ".breeze_stt"
+def _default_models_dir() -> Path:
+    configured = os.environ.get("BREEZE_STT_MODELS_DIR")
+    if configured:
+        return Path(configured).expanduser()
+    local = Path.cwd() / "models"
+    if local.is_dir():
+        return local
+    return Path.home() / ".cache" / "breeze_stt" / "models"
+
+
+DEFAULT_MODELS_DIR = _default_models_dir()
+DEFAULT_DATA_DIR = Path(
+    os.environ.get("BREEZE_STT_DATA_DIR", Path.home() / ".breeze_stt")
+).expanduser()
 
 
 @dataclass(frozen=True)

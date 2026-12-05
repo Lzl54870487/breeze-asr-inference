@@ -59,14 +59,14 @@ pixi run python run.py --keyword xiao_jiang --wake
 
 實作檔案：
 
-- `audio.py`：音訊擷取、重採樣、ffmpeg 解碼、CommandRecorder
-- `ack.py`：喚醒後的「在」toast／彈窗／嗶聲回饋
-- `asr_engine.py`：Breeze ASR 25 推論與文字清理
-- `enrollment.py`：互動與檔案註冊流程
-- `wake_engine.py`：KWS 引擎、模型下載、喚醒詞定義
-- `wake_session.py`：always-on 喚醒 → 聲紋 → ASR 狀態機
-- `voiceprint.py`：聲紋 embedding、使用者資料庫、1:N 比對
-- `run.py`：`--enroll`／`--users`／`--delete-user`／`--wake`
+- `breeze_stt/audio.py`：音訊擷取、重採樣、ffmpeg 解碼、CommandRecorder
+- `breeze_stt/ack.py`：喚醒後的「在」toast／彈窗／嗶聲回饋
+- `breeze_stt/asr.py`：Breeze ASR 25 推論與文字清理
+- `breeze_stt/enrollment.py`：互動與檔案註冊流程
+- `breeze_stt/wake_engine.py`：KWS 引擎、模型下載、喚醒詞定義
+- `breeze_stt/wake_session.py`：always-on 喚醒 → 聲紋 → ASR 狀態機
+- `breeze_stt/voiceprint.py`：聲紋 embedding、使用者資料庫、1:N 比對
+- `breeze_stt/cli.py`：`--enroll`／`--users`／`--delete-user`／`--wake`
 - `--wake` 未指定 `--keyword` 時，會沿用註冊時的喚醒詞
 - 已用假麥克風串流模擬「Hey Breeze + 指令」，KWS → 聲紋 → ASR 路徑通過
 - 已用假麥克風串流模擬「你好小布 + 指令」，中文 KWS → 聲紋 → ASR 路徑通過

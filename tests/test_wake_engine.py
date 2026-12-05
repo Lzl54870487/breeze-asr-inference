@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wake_engine import WAKE_WORDS, ModelManager, write_keyword_file
+from breeze_stt.wake_engine import WAKE_WORDS, ModelManager, write_keyword_file
 
 
 class KeywordFileTest(unittest.TestCase):

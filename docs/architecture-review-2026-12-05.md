@@ -31,16 +31,35 @@
 ## 3. 重構後的模組
 
 ```text
-run.py             CLI 解析與模式分派
-ack.py             喚醒回應（「在」toast／popup／beep）
-audio.py           音訊裝置、錄音、重採樣、ffmpeg、CommandRecorder
-asr_engine.py      AsrEngine（lazy load、CUDA→CPU、轉錄後處理）
-wake_engine.py     ModelManager、WakeWord、WakeWordEngine
-voiceprint.py      SpeakerVerifier、UserStore
-wake_session.py    WakeSession（always-on 迴圈、pre-roll、聲紋、ASR）
-enrollment.py      EnrollmentService（互動與檔案註冊）
-tests/             audio / ASR / voiceprint / wake engine / CLI 測試
+pyproject.toml
+run.py                    相容入口（python run.py）
+breeze_stt/
+  __init__.py             公開 API
+  __main__.py             python -m breeze_stt
+  cli.py                  CLI 解析與模式分派
+  ack.py                  喚醒回應（「在」toast／popup／beep）
+  audio.py                音訊裝置、錄音、重採樣、ffmpeg、CommandRecorder
+  asr.py                  AsrEngine（lazy load、CUDA→CPU、轉錄後處理）
+  wake_engine.py          ModelManager、WakeWord、WakeWordEngine
+  voiceprint.py           SpeakerVerifier、UserStore
+  wake_session.py         WakeSession（always-on 迴圈、pre-roll、聲紋、ASR）
+  enrollment.py           EnrollmentService（互動與檔案註冊）
+tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 ```
+
+`pyproject.toml` 提供：
+
+- `pip install -e .`
+- `breeze-stt` console script
+- `python -m breeze_stt`
+- `from breeze_stt import AsrEngine, WakeSession, ...`
+
+封裝驗證：
+
+- `pip wheel . --no-deps` 成功產生 `breeze_stt-0.2.0-py3-none-any.whl`
+- wheel 在暫存目錄中可獨立 `import breeze_stt`
+- `python -m breeze_stt --help` 可在非專案目錄執行
+- `sounddevice` 改成函式內延遲載入，沒有 PortAudio 時仍可 import 套件與使用 ASR API
 
 ### 物件邊界
 

@@ -1,6 +1,6 @@
 import unittest
 
-from ack import AckNotifier
+from breeze_stt.ack import AckNotifier
 
 
 class AckNotifierTest(unittest.TestCase):

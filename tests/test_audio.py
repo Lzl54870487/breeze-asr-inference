@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from audio import CommandRecorder, load_audio, resample, rms
+from breeze_stt.audio import CommandRecorder, load_audio, resample, rms
 
 
 class FakeStream:

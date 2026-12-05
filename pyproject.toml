@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "breeze-stt"
+version = "0.2.0"
+description = "Breeze ASR 25, keyword spotting, and multi-user voiceprint toolkit"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Lzl54870487" },
+]
+keywords = ["asr", "speech-to-text", "keyword-spotting", "speaker-verification", "breeze"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = [
+    "faster-whisper>=1.1.0",
+    "numpy>=1.26.0",
+    "sherpa-onnx>=2.0.3",
+    "sounddevice>=0.5.1",
+    "soundfile>=0.12.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+breeze-stt = "breeze_stt.cli:run"
+
+[project.urls]
+Repository = "https://github.com/Lzl54870487/breeze-asr-inference"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["breeze_stt*"]
+
+[tool.setuptools.package-data]
+breeze_stt = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

@@ -8,10 +8,16 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import sounddevice as sd
 import soundfile as sf
 
 TARGET_SR = 16000
+
+
+def _sounddevice():
+    """Import PortAudio bindings only when microphone APIs are used."""
+    import sounddevice
+
+    return sounddevice
 
 
 def _clean_name(name: str) -> str:
@@ -19,6 +25,7 @@ def _clean_name(name: str) -> str:
 
 
 def list_devices() -> int:
+    sd = _sounddevice()
     devices = sd.query_devices()
     try:
         default_input = sd.default.device[0]
@@ -44,6 +51,7 @@ def list_devices() -> int:
 
 
 def select_device() -> int:
+    sd = _sounddevice()
     while True:
         if list_devices() == 0:
             raise SystemExit("找不到可用的麥克風裝置。")
@@ -80,6 +88,7 @@ def select_device() -> int:
 
 
 def get_input_samplerate(device: int | None = None) -> int:
+    sd = _sounddevice()
     try:
         info = sd.query_devices(device, "input")
         rate = int(round(float(info["default_samplerate"])))
@@ -97,6 +106,7 @@ def _input_samplerates(device: int | None) -> list[int]:
 
 
 def record_audio(duration: float, device: int | None = None) -> np.ndarray:
+    sd = _sounddevice()
     if duration <= 0:
         raise ValueError("錄音秒數必須大於 0")
 
@@ -125,6 +135,7 @@ def record_audio(duration: float, device: int | None = None) -> np.ndarray:
 
 
 def _record_interactive_at(samplerate: int, device: int | None) -> np.ndarray:
+    sd = _sounddevice()
     chunks: list[np.ndarray] = []
 
     def callback(indata, _frames, _time, status):
@@ -159,6 +170,7 @@ def _record_interactive_at(samplerate: int, device: int | None) -> np.ndarray:
 
 
 def record_audio_interactive(device: int | None = None) -> np.ndarray:
+    sd = _sounddevice()
     last_error = None
     samplerates = _input_samplerates(device)
     for position, samplerate in enumerate(samplerates):

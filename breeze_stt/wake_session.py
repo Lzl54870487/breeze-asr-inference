@@ -6,13 +6,12 @@ import sys
 from collections import deque
 
 import numpy as np
-import sounddevice as sd
 
-from ack import AckNotifier
-from audio import CommandRecorder, TARGET_SR
-from asr_engine import AsrEngine
-from voiceprint import SpeakerVerifier, UserStore
-from wake_engine import WakeWord, WakeWordEngine
+from .ack import AckNotifier
+from .audio import CommandRecorder, TARGET_SR
+from .asr import AsrEngine
+from .voiceprint import SpeakerVerifier, UserStore
+from .wake_engine import WakeWord, WakeWordEngine
 
 
 class WakeSession:
@@ -54,6 +53,12 @@ class WakeSession:
     def run(self) -> int:
         if not self.store.users:
             print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
+            return 1
+
+        try:
+            import sounddevice as sd
+        except OSError as exc:
+            print(f"錯誤：無法載入 PortAudio：{exc}", file=sys.stderr)
             return 1
 
         block = max(1, int(0.1 * self.sample_rate))

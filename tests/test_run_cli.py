@@ -1,6 +1,6 @@
 import unittest
 
-from run import build_parser
+from breeze_stt.cli import build_parser
 
 
 class RunCliTest(unittest.TestCase):

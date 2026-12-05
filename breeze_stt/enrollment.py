@@ -6,9 +6,9 @@ import sys
 
 import numpy as np
 
-from audio import TARGET_SR, load_audio, record_audio, select_device
-from voiceprint import SpeakerVerifier, UserStore
-from wake_engine import WakeWord
+from .audio import TARGET_SR, load_audio, record_audio, select_device
+from .voiceprint import SpeakerVerifier, UserStore
+from .wake_engine import WakeWord
 
 
 def _pairwise_similarity(embeddings: list[np.ndarray]) -> list[float]:

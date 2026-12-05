@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from voiceprint import UserStore, normalize_embedding
+from breeze_stt.voiceprint import UserStore, normalize_embedding
 
 
 class UserStoreTest(unittest.TestCase):

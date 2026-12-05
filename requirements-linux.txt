@@ -1,6 +1,3 @@
 # 系統依賴（需先用 apt 安裝）：portaudio19-dev libsndfile1 ffmpeg
-faster-whisper>=1.1.0
-soundfile>=0.12.0
-sounddevice>=0.5.1
-numpy>=1.26.0
-sherpa-onnx>=2.0.3
+# 安裝本專案（editable）與 pyproject.toml 內的 Python 依賴
+-e .

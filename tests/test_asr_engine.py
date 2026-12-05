@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from asr_engine import AsrEngine, clean_transcript
+from breeze_stt.asr import AsrEngine, clean_transcript
 
 
 class AsrEngineTest(unittest.TestCase):

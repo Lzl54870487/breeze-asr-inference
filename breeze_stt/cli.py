@@ -1,0 +1,379 @@
+"""Breeze ASR 25 CLI: file/microphone ASR, wake word, and voiceprint users."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+if sys.platform == "win32":
+    # conda 環境中的 Intel MKL 與 faster-whisper 使用的 LLVM OpenMP 會衝突。
+    os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
+
+def _configure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
+_configure_stdio()
+
+try:
+    from .ack import AckNotifier
+    from .audio import (
+        list_devices,
+        load_audio,
+        record_audio,
+        record_audio_interactive,
+        select_device,
+    )
+    from .asr import AsrEngine
+    from .enrollment import EnrollmentService
+    from .voiceprint import SpeakerVerifier, UserStore
+    from .wake_engine import (
+        DEFAULT_DATA_DIR,
+        DEFAULT_KEYWORD,
+        DEFAULT_MODELS_DIR,
+        WAKE_WORDS,
+        ModelManager,
+        WakeWordEngine,
+    )
+    from .wake_session import WakeSession
+except (ImportError, OSError) as exc:  # PortAudio 缺失時會是 OSError
+    print(f"錯誤：無法載入必要套件：{exc}", file=sys.stderr)
+    print("請先執行 `pixi install`，或參考 README 安裝系統音訊套件。", file=sys.stderr)
+    raise SystemExit(1)
+
+
+class Timer:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __enter__(self):
+        self.start = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            elapsed = time.perf_counter() - self.start
+            print(f"  [{self.name}] {elapsed:.2f}s")
+        return False
+
+
+def _data_dir(args) -> Path:
+    return Path(args.data_dir).expanduser() if args.data_dir else DEFAULT_DATA_DIR
+
+
+def _models_dir(args) -> Path:
+    return Path(args.models_dir).expanduser() if args.models_dir else DEFAULT_MODELS_DIR
+
+
+def _resolve_keyword(args, store: UserStore) -> str | None:
+    if args.keyword:
+        return args.keyword
+
+    keywords = {
+        record.get("keyword")
+        for record in store.users.values()
+        if record.get("keyword")
+    }
+    if len(keywords) == 1:
+        return next(iter(keywords))
+    if len(keywords) > 1:
+        print(
+            "已註冊使用者使用了不同的喚醒詞，請以 --keyword 指定。",
+            file=sys.stderr,
+        )
+        return None
+    return DEFAULT_KEYWORD
+
+
+def run_users(args) -> int:
+    store = UserStore(_data_dir(args) / "users.json")
+    if not store.users:
+        print("尚未註冊任何使用者。")
+        return 0
+
+    print("=== 已註冊使用者 ===")
+    print(f"{'使用者':<20} {'聲紋數':>6} {'門檻':>6} {'喚醒詞':<18} 更新時間")
+    for name in sorted(store.users):
+        record = store.users[name]
+        keyword = record.get("keyword") or "-"
+        updated = (record.get("updated_at") or "")[:19].replace("T", " ")
+        print(
+            f"{name:<20} {len(record.get('embeddings', [])):>6}"
+            f" {float(record.get('threshold', 0.6)):>6.2f}"
+            f" {keyword:<18} {updated}"
+        )
+    print()
+    print(f"資料檔：{store.path}")
+    return 0
+
+
+def run_delete_user(args) -> int:
+    store = UserStore(_data_dir(args) / "users.json")
+    if store.remove(args.delete_user):
+        print(f"已刪除使用者：{args.delete_user}")
+        return 0
+    print(f"找不到使用者：{args.delete_user}", file=sys.stderr)
+    return 1
+
+
+def run_enroll(args) -> int:
+    speaker_model = ModelManager(_models_dir(args)).ensure_speaker()
+    verifier = SpeakerVerifier(
+        speaker_model,
+        num_threads=args.sv_threads,
+    )
+    keyword = args.keyword or DEFAULT_KEYWORD
+    threshold = args.threshold if args.threshold is not None else 0.6
+    service = EnrollmentService(
+        verifier=verifier,
+        store=UserStore(_data_dir(args) / "users.json"),
+        wake_word=WAKE_WORDS[keyword],
+        count=args.enroll_count,
+        threshold=threshold,
+        device=args.device,
+    )
+    return service.enroll(args.enroll, args.enroll_files)
+
+
+def run_wake(args) -> int:
+    data_dir = _data_dir(args)
+    store = UserStore(data_dir / "users.json")
+    if not store.users:
+        print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
+        return 1
+
+    keyword = _resolve_keyword(args, store)
+    if keyword is None:
+        return 1
+
+    models = ModelManager(_models_dir(args)).ensure_all()
+    session = WakeSession(
+        engine=WakeWordEngine(
+            model_paths=models,
+            data_dir=data_dir,
+            keyword=keyword,
+            num_threads=args.kws_threads,
+        ),
+        verifier=SpeakerVerifier(
+            models.speaker_model,
+            num_threads=args.sv_threads,
+        ),
+        store=store,
+        asr=AsrEngine(
+            compute_type=args.compute_type,
+            cpu_threads=args.asr_threads,
+            beam_size=args.beam_size,
+        ),
+        wake_word=WAKE_WORDS[keyword],
+        device=args.device,
+        threshold=args.threshold,
+        margin=args.margin,
+        silence=args.silence,
+        max_command=args.max_command,
+        wait_command=args.wait_command,
+        ack=AckNotifier(args.ack),
+    )
+    return session.run()
+
+
+def _run_asr(audio, args) -> None:
+    engine = AsrEngine(
+        compute_type=args.compute_type,
+        cpu_threads=args.asr_threads,
+        beam_size=args.beam_size,
+    )
+    with Timer("載入模型"):
+        engine.load()
+    with Timer("模型推論"):
+        text = engine.transcribe(audio)
+
+    print("=== 辨識結果 ===")
+    print(text)
+    print("================")
+
+
+def run_file(args) -> int:
+    try:
+        with Timer("載入音檔"):
+            audio = load_audio(args.file)
+    except (OSError, RuntimeError) as exc:
+        print(f"錯誤：{exc}", file=sys.stderr)
+        return 1
+
+    if audio.size == 0:
+        print("錯誤：音檔沒有音訊資料。", file=sys.stderr)
+        return 1
+
+    print("===== Breeze ASR 25 語音辨識 =====")
+    _run_asr(audio, args)
+    return 0
+
+
+def run_microphone(args) -> int:
+    device = args.device if args.device is not None else select_device()
+    try:
+        if args.duration is not None:
+            with Timer("錄音"):
+                audio = record_audio(args.duration, device=device)
+        else:
+            with Timer("錄音"):
+                audio = record_audio_interactive(device=device)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"錯誤：{exc}", file=sys.stderr)
+        return 1
+
+    if audio.size == 0:
+        print("錯誤：沒有收到任何音訊，請確認麥克風權限與裝置是否正確。", file=sys.stderr)
+        return 1
+
+    print("===== Breeze ASR 25 語音辨識 =====")
+    _run_asr(audio, args)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Breeze ASR 25 - 麥克風／音檔語音辨識")
+    parser.add_argument("--duration", type=int, default=None,
+                        help="固定錄音秒數（未指定則以 Enter 控制開始/結束）")
+    parser.add_argument("--device", type=int, default=None,
+                        help="音訊輸入裝置編號（未指定則互動選擇）")
+    parser.add_argument("--list-devices", action="store_true",
+                        help="列出可用輸入裝置後結束")
+    parser.add_argument("--file", type=str, default=None,
+                        help="直接辨識音檔（跳過錄音）")
+    parser.add_argument("--compute-type", type=str, default="float16",
+                        choices=["float16", "int8_float16", "int8"],
+                        help="模型推論精度（預設 float16；VRAM 不足可用 int8_float16）")
+    parser.add_argument("--beam-size", type=int, default=5,
+                        help="ASR beam search 大小（預設 5）")
+    parser.add_argument("--asr-threads", type=int, default=4,
+                        help="ASR CPU threads（CPU fallback 時使用，預設 4）")
+    parser.add_argument("--kws-threads", type=int, default=1,
+                        help="KWS 推論 threads（預設 1）")
+    parser.add_argument("--sv-threads", type=int, default=1,
+                        help="聲紋推論 threads（預設 1）")
+    parser.add_argument("--wake", action="store_true",
+                        help="持續監聽喚醒詞，通過聲紋驗證後啟動 ASR")
+    parser.add_argument("--enroll", metavar="USER", default=None,
+                        help="註冊使用者聲紋")
+    parser.add_argument("--enroll-files", nargs="+", metavar="WAV", default=None,
+                        help="以現有音檔註冊（需搭配 --enroll）")
+    parser.add_argument("--enroll-count", type=int, default=3,
+                        help="互動註冊錄音次數（預設 3）")
+    parser.add_argument("--users", action="store_true",
+                        help="列出已註冊使用者")
+    parser.add_argument("--delete-user", metavar="USER", default=None,
+                        help="刪除已註冊使用者")
+    parser.add_argument("--keyword", choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
+                        default=None,
+                        help="喚醒詞（預設沿用註冊時的喚醒詞，否則 hey_breeze）")
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="聲紋門檻；未指定時使用每位使用者的註冊門檻")
+    parser.add_argument("--margin", type=float, default=0.1,
+                        help="第一名與第二名的最小分數差（預設 0.1）")
+    parser.add_argument("--silence", type=float, default=0.8,
+                        help="指令結束的靜音秒數（預設 0.8）")
+    parser.add_argument("--max-command", type=float, default=10.0,
+                        help="指令最長秒數（預設 10）")
+    parser.add_argument("--wait-command", type=float, default=5.0,
+                        help="喚醒後等待指令開始的秒數（預設 5）")
+    parser.add_argument("--ack", choices=["toast", "popup", "beep", "text", "none"],
+                        default="toast",
+                        help="喚醒回應方式（預設 toast，右上角顯示「在」）")
+    parser.add_argument("--data-dir", type=str, default=None,
+                        help="使用者資料目錄（預設 ~/.breeze_stt）")
+    parser.add_argument("--models-dir", type=str, default=None,
+                        help="模型目錄（預設 ./models）")
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+
+    mode_count = sum(
+        bool(value)
+        for value in (args.wake, args.enroll, args.users, args.delete_user)
+    )
+    if mode_count > 1:
+        parser.error("--wake、--enroll、--users、--delete-user 只能擇一使用")
+    if args.enroll_files and not args.enroll:
+        parser.error("--enroll-files 必須搭配 --enroll")
+    if args.file and (args.wake or args.enroll or args.users or args.delete_user):
+        parser.error("--file 不能與喚醒詞／聲紋模式同時使用")
+    if (args.wake or args.enroll) and args.duration is not None:
+        parser.error("--duration 不適用於喚醒詞／註冊模式")
+    if args.threshold is not None and not 0.0 < args.threshold <= 1.0:
+        parser.error("--threshold 必須在 0 到 1 之間")
+    if not 0.0 <= args.margin <= 1.0:
+        parser.error("--margin 必須在 0 到 1 之間")
+    if args.enroll_count < 2:
+        parser.error("--enroll-count 至少為 2")
+    if args.duration is not None and args.duration <= 0:
+        parser.error("--duration 必須大於 0")
+    if args.file and (args.device is not None or args.duration is not None):
+        parser.error("--file 不能與 --device 或 --duration 同時使用")
+    if args.file and not Path(args.file).expanduser().is_file():
+        parser.error(f"找不到音檔：{args.file}")
+    if args.silence <= 0 or args.max_command <= 0:
+        parser.error("--silence 與 --max-command 必須大於 0")
+    if args.wait_command <= 0:
+        parser.error("--wait-command 必須大於 0")
+    if args.kws_threads < 1 or args.sv_threads < 1 or args.asr_threads < 1:
+        parser.error("threads 參數必須大於 0")
+    if args.beam_size < 1:
+        parser.error("--beam-size 必須大於 0")
+
+    try:
+        if args.list_devices:
+            return 0 if list_devices() > 0 else 1
+        if args.users:
+            return run_users(args)
+        if args.delete_user:
+            return run_delete_user(args)
+        if args.enroll:
+            return run_enroll(args)
+        if args.wake:
+            return run_wake(args)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"錯誤：{exc}", file=sys.stderr)
+        return 1
+
+    # 無頭環境（非 TTY）且未指定參數時，自動使用裝置 0、錄音 30 秒。
+    if (
+        not args.file
+        and not sys.stdin.isatty()
+        and args.device is None
+        and args.duration is None
+    ):
+        print("偵測到非互動環境，自動使用裝置 0、錄音 30 秒")
+        args.device = 0
+        args.duration = 30
+
+    if args.file:
+        return run_file(args)
+    return run_microphone(args)
+
+
+def run() -> int:
+    """Console-script entry point."""
+    try:
+        return main()
+    except KeyboardInterrupt:
+        print("\n已取消。", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

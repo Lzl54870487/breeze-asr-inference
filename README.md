@@ -21,10 +21,40 @@
 pixi install
 
 # 執行語音辨識（互動模式：選麥克風 → 按 Enter 開始錄音 → 再按 Enter 結束）
+pixi run python -m breeze_stt
+# 或（相容舊指令）
 pixi run python run.py
 ```
 
 首次執行會自動從 HuggingFace 下載 Breeze ASR 25 的 CTranslate2 模型（約 3GB）。pixi 環境已內建 ffmpeg，可額外解碼 m4a／aac 等格式。
+
+> 下列 `pixi run python run.py` 與 `pixi run python -m breeze_stt` 等價；`run.py` 只是相容入口。
+
+### 安裝成 Python package
+
+```bash
+pip install -e .
+
+breeze-stt --help
+breeze-stt --file recording.wav
+```
+
+也可以：
+
+```bash
+python -m breeze_stt --help
+```
+
+Python API：
+
+```python
+from breeze_stt import AsrEngine, load_audio
+
+text = AsrEngine().transcribe(load_audio("recording.wav"))
+print(text)
+```
+
+完整 API 請見 [`docs/python-api.md`](docs/python-api.md)。
 
 ---
 
@@ -194,7 +224,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `ni_hao_xiaobu` | 你好小布 |
 | `xiao_jiang` | 小蔣小蔣 |
 
-聲紋資料預設存在 `~/.breeze_stt/users.json`；只儲存 embedding，不儲存原始音檔。模型下載到專案下的 `models/`（已加入 `.gitignore`）。
+聲紋資料預設存在 `~/.breeze_stt/users.json`；只儲存 embedding，不儲存原始音檔。模型會優先使用目前目錄的 `models/`；若不存在則使用 `~/.cache/breeze_stt/models`（可用 `--models-dir` 或 `BREEZE_STT_MODELS_DIR` 覆寫）。
 
 > **注意**：聲紋不是高安全性的密碼。若產品需要「只有本人」的資安等級，需額外加 anti-spoofing 或第二因素驗證。
 
@@ -241,7 +271,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `--wait-command` | float | `5` | 喚醒後等待指令開始的秒數 |
 | `--ack` | str | `toast` | 喚醒回應：`toast`／`popup`／`beep`／`text`／`none` |
 | `--data-dir` | str | `~/.breeze_stt` | 使用者聲紋資料目錄 |
-| `--models-dir` | str | `./models` | KWS／聲紋模型目錄 |
+| `--models-dir` | str | 自動 | KWS／聲紋模型目錄（`models/` 或 `~/.cache/breeze_stt/models`） |
 
 > **注意**：`--file` 與 `--device`／`--duration` 互斥；同時指定會直接顯示參數錯誤，不會忽略。
 
@@ -281,7 +311,9 @@ source .venv/bin/activate
 pip install -r requirements-linux.txt
 
 # 3. 執行
-python run.py
+breeze-stt
+# 或
+python -m breeze_stt
 ```
 
 或使用一鍵安裝腳本：
@@ -299,7 +331,7 @@ bash install_linux.sh
    python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
    ```
 
-   輸出 `0` 表示目前的 CTranslate2 不支援 CUDA（PyPI 的 aarch64 wheel 可能是 CPU-only）；需自行編譯含 CUDA 的 CTranslate2，或改用 NVIDIA Jetson 相容的 wheel。`run.py` 偵測 CUDA 失敗時會自動退回 CPU／int8，但 1.5B 模型在 CPU 上會非常慢。
+   輸出 `0` 表示目前的 CTranslate2 不支援 CUDA（PyPI 的 aarch64 wheel 可能是 CPU-only）；需自行編譯含 CUDA 的 CTranslate2，或改用 NVIDIA Jetson 相容的 wheel。`AsrEngine` 偵測 CUDA 失敗時會自動退回 CPU／int8，但 1.5B 模型在 CPU 上會非常慢。
 
 2. **compute_type 設定** — 預設 `float16`（需 ~3-4GB VRAM）。**Orin Nano 4GB 建議改用 `int8_float16`** 避免 OOM：
 
@@ -309,7 +341,7 @@ bash install_linux.sh
 
    可用值：`float16`（最佳品質）、`int8_float16`（平衡）、`int8`（最省記憶體、CPU 推論適用）。
 
-3. **麥克風權限** — 目前使用者需在 `audio` 群組（`sudo usermod -aG audio $USER`，重新登入後生效），或透過 PulseAudio／PipeWire 取得權限。可用 `arecord -l` 確認 ALSA 裝置，再以 `python run.py --list-devices` 查看 sounddevice 索引。
+3. **麥克風權限** — 目前使用者需在 `audio` 群組（`sudo usermod -aG audio $USER`，重新登入後生效），或透過 PulseAudio／PipeWire 取得權限。可用 `arecord -l` 確認 ALSA 裝置，再以 `breeze-stt --list-devices` 查看 sounddevice 索引。
 
 4. **ARM64 wheel** — `faster-whisper` 依賴 `ctranslate2`，[PyPI](https://pypi.org/project/ctranslate2/) 雖有 aarch64 wheel，但 CUDA 支援視版本而定；若 `get_cuda_device_count()` 為 0，請參考 [CTranslate2 文件](https://github.com/OpenNMT/CTranslate2#building)自行編譯。
 
@@ -318,6 +350,8 @@ bash install_linux.sh
 ---
 
 ## 依賴說明
+
+`pyproject.toml` 是 Python 依賴的來源；以下表格是 pixi／Linux 安裝時的對照。
 
 ### conda 依賴
 
@@ -428,16 +462,21 @@ breeze-asr-inference/
 ├── LICENSE                # Apache 2.0 授權
 ├── pixi.toml              # 專案環境設定檔（支援 win-64 / linux-64）
 ├── pixi.lock              # 依賴鎖定檔（pixi 自動管理）
+├── pyproject.toml         # Python package 設定（dependencies／console script）
 ├── README.md              # 本文件
 ├── requirements-linux.txt # Linux pip 依賴清單
-├── run.py                 # 主程式（ASR／喚醒詞／註冊 CLI）
-├── ack.py                 # 喚醒回應（「在」toast／彈窗／嗶聲）
-├── audio.py               # 音訊擷取、重採樣、ffmpeg 解碼、VAD
-├── asr_engine.py          # Breeze ASR 25 / faster-whisper 封裝
-├── enrollment.py          # 聲紋註冊流程
-├── wake_engine.py         # KWS 引擎、模型管理、喚醒詞定義
-├── wake_session.py        # always-on 喚醒 → 聲紋 → ASR 流程
-├── voiceprint.py          # 聲紋 embedding、使用者資料庫、1:N 比對
+├── run.py                 # 相容入口（等同 python -m breeze_stt）
+├── breeze_stt/            # 可安裝／可引用的 Python package
+│   ├── __init__.py        # 公開 API
+│   ├── __main__.py        # python -m breeze_stt
+│   ├── cli.py             # argparse 與模式分派
+│   ├── ack.py             # 「在」toast／彈窗／嗶聲
+│   ├── audio.py           # 音訊擷取、重採樣、ffmpeg、VAD
+│   ├── asr.py             # Breeze ASR 25 / faster-whisper
+│   ├── enrollment.py      # 聲紋註冊
+│   ├── voiceprint.py      # 聲紋 embedding、使用者資料庫
+│   ├── wake_engine.py     # KWS、模型管理、喚醒詞
+│   └── wake_session.py    # always-on 喚醒 → 聲紋 → ASR
 ├── docs/                  # 調查與設計文件
 ├── tests/                 # 單元測試
 └── models/                # 自動下載的模型（不納入版控）
@@ -445,30 +484,43 @@ breeze-asr-inference/
 
 > `test.wav` 是本機測試用音檔，因含個人語音內容不納入版控；請以 `--file` 指定自己的音檔。
 
-### `run.py` 架構
+### Package 架構
 
 ```
-run.py（CLI）
+python -m breeze_stt / breeze-stt（breeze_stt.cli）
 ├── --users / --delete-user → UserStore
 ├── --enroll → EnrollmentService + SpeakerVerifier
 ├── --wake → WakeSession（KWS → 聲紋 → ASR）
 └── --file / 麥克風 → AsrEngine
 
-audio.py        → AudioClip / resample / CommandRecorder / ffmpeg fallback
-asr_engine.py   → AsrEngine（lazy load、CUDA→CPU fallback、clean transcript）
-wake_engine.py  → ModelManager / WakeWord / WakeWordEngine
-voiceprint.py   → SpeakerVerifier / UserStore
-wake_session.py → always-on 串流與 pre-roll
-enrollment.py   → 互動與檔案註冊
+breeze_stt.audio        → resample / CommandRecorder / ffmpeg fallback
+breeze_stt.asr          → AsrEngine（lazy load、CUDA→CPU、clean transcript）
+breeze_stt.wake_engine  → ModelManager / WakeWord / WakeWordEngine
+breeze_stt.voiceprint   → SpeakerVerifier / UserStore
+breeze_stt.wake_session → always-on 串流與 pre-roll
+breeze_stt.enrollment   → 互動與檔案註冊
+breeze_stt.ack          → AckNotifier
 ```
 
 ---
 
 ## 常見問題
 
+### 執行程式後系統音量好像變大／變小？
+
+程式本身沒有呼叫任何系統音量 API；只有 `--ack beep` 或彈窗失敗時會發出短嗶聲，不會調整音量。
+
+藍牙耳機常見的原因是：
+
+1. 開啟麥克風時，耳機從 A2DP（音樂）切到 HFP（通話）模式，音量與音質感受會改變。
+2. Windows 的「通訊」功能會自動降低其他聲音，結束後恢復，聽起來像音量變大。
+3. 耳機本身的 absolute volume／AGC。
+
+可檢查：控制台 → 音效 → 通訊 → 選「不執行任何動作」。若只是想避開 MME，也可用 `--device 29`（WASAPI 16kHz）或 `--device 55`（WDM-KS）。
+
 ### 找不到麥克風，或出現 `PortAudioError`
 
-1. 先執行 `pixi run python run.py --list-devices` 確認裝置編號。
+1. 先執行 `pixi run python -m breeze_stt --list-devices` 確認裝置編號。
 2. Windows：設定 → 隱私權 → 麥克風 → 允許桌面應用程式存取麥克風。
 3. Linux：確認使用者在 `audio` 群組，且 PulseAudio／PipeWire 正常運作。
 4. 若出現 `PortAudio library not found`，請用 pixi 安裝環境，或安裝 `portaudio19-dev`。
