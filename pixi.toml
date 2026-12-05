@@ -1,13 +1,13 @@
 [workspace]
 name = "stt-test"
-version = "0.3.0"
+version = "0.4.0"
 description = "Breeze ASR 25, keyword spotting, and voiceprint toolkit"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64"]
 
 [tasks]
-run = "python -m breeze_stt"
-list-devices = "python -m breeze_stt --list-devices"
+run = "python -m breeze_stt mic"
+list-devices = "python -m breeze_stt devices"
 test = "python -m unittest discover -s tests -v"
 install = "pip install -e ."
 lint = "ruff check breeze_stt run.py tests"

@@ -3,7 +3,7 @@
 > 文件版本：0.1  
 > 日期：2026-12-05  
 > 專案：`STT_test` / breeze-asr-inference  
-> 狀態：v1 CLI 已整合（`--wake`／`--enroll`／`--users`）；Jetson 尚未實測
+> 狀態：v0.4 CLI 已整合（`wake`／`enroll`／`users`）；Jetson 尚未實測
 > 關聯文件：`docs/kws-always-on-research-2026-12-05.md`
 
 ---
@@ -50,11 +50,11 @@
 ### v1 已實作
 
 ```bash
-breeze-stt --users
-breeze-stt --enroll alice
-breeze-stt --wake
-breeze-stt --keyword ni_hao_xiaobu --wake
-breeze-stt --keyword xiao_jiang --wake
+breeze-stt users
+breeze-stt enroll alice
+breeze-stt wake
+breeze-stt wake --keyword ni_hao_xiaobu
+breeze-stt wake --keyword xiao_jiang
 ```
 
 實作檔案：
@@ -66,8 +66,8 @@ breeze-stt --keyword xiao_jiang --wake
 - `breeze_stt/wake_engine.py`：KWS 引擎、模型下載、喚醒詞定義
 - `breeze_stt/wake_session.py`：always-on 喚醒 → 聲紋 → ASR 狀態機
 - `breeze_stt/voiceprint.py`：聲紋 embedding、使用者資料庫、1:N 比對
-- `breeze_stt/cli.py`：`--enroll`／`--users`／`--delete-user`／`--wake`
-- `--wake` 未指定 `--keyword` 時，會沿用註冊時的喚醒詞
+- `breeze_stt/cli.py`：`enroll`／`users`／`users delete`／`wake`
+- `wake` 未指定 `--keyword` 時，會沿用註冊時的喚醒詞
 - 已用假麥克風串流模擬「Hey Breeze + 指令」，KWS → 聲紋 → ASR 路徑通過
 - 已用假麥克風串流模擬「你好小布 + 指令」，中文 KWS → 聲紋 → ASR 路徑通過
 
@@ -652,9 +652,9 @@ RTF 約 0.02–0.03（KWS）；聲紋約 0.01–0.02。Jetson 上預期較慢，
 
 ### Phase 2：加入聲紋
 
-- [x] `--enroll` 註冊流程（本機 CLI）
-- [x] `--users` 管理（本機 CLI）
-- [x] `--wake` KWS + SV + ASR（本機 CLI）
+- [x] `enroll` 註冊流程（本機 CLI）
+- [x] `users` 管理（本機 CLI）
+- [x] `wake` KWS + SV + ASR（本機 CLI）
 - [ ] threshold / margin 校準（需真實資料）
 
 ### Phase 3：多用戶與 UX

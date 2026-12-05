@@ -50,6 +50,36 @@ class CliDispatchTest(unittest.TestCase):
             ):
                 self.assertEqual(main(), 1)
 
+    def test_new_wake_without_users(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(
+                sys,
+                "argv",
+                ["breeze-stt", "wake", "--data-dir", directory],
+            ):
+                self.assertEqual(main(), 1)
+
+    def test_new_users_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(
+                sys,
+                "argv",
+                ["breeze-stt", "users", "--data-dir", directory],
+            ):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(), 0)
+
+    def test_no_command_dispatches_to_mic(self):
+        with patch.object(sys, "argv", ["breeze-stt"]):
+            with patch("breeze_stt.cli.run_microphone", return_value=0) as runner:
+                self.assertEqual(main(), 0)
+        runner.assert_called_once()
+
+    def test_unknown_command_is_rejected(self):
+        with patch.object(sys, "argv", ["breeze-stt", "unknown"]):
+            with self.assertRaises(SystemExit):
+                main()
+
     def test_invalid_mode_combination(self):
         with patch.object(sys, "argv", ["breeze-stt", "--users", "--wake"]):
             with self.assertRaises(SystemExit):

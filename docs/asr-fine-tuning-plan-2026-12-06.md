@@ -42,7 +42,7 @@
 對專有名詞、產品名、人名、內部術語最有效，成本最低。
 
 ```bash
-breeze-stt --file meeting.wav \
+breeze-stt file meeting.wav \
   --initial-prompt "以下是台灣辦公室的會議記錄。" \
   --hotwords "Breeze ASR 25 小蔣 專案代號"
 ```
@@ -196,7 +196,7 @@ Whisper 不是 in-context few-shot ASR。用 10–30 句微調會遇到：
 ## 8. 建議順序
 
 1. 收集目前錯誤案例（至少 100 句）。
-2. 先用 `--hotwords` / `--initial-prompt` 看能改善多少。
+2. 先用 `breeze-stt file ... --hotwords ... --initial-prompt ...` 看能改善多少。
 3. 若仍不足，建立 1–5 小時資料集。
 4. 用 LoRA 微調，並保留原始模型作為 fallback。
 5. 轉成 CTranslate2，於 Jetson 實測。
@@ -210,7 +210,7 @@ Whisper 不是 in-context few-shot ASR。用 10–30 句微調會遇到：
 - 筆電麥克風請用角色名稱，不要固定 index：
 
   ```bash
-  breeze-stt --wake --device laptop
+  breeze-stt wake --device laptop
   ```
 
 ---

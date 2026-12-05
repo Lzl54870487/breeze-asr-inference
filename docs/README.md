@@ -7,5 +7,6 @@
 - [Breeze ASR 25 微調與 few-shot 評估](asr-fine-tuning-plan-2026-12-06.md)
 - [專案程式規範](coding-standards.md)
 - [程式碼稽核報告](code-audit-2026-12-06.md)
+- [v0.4 CLI/API 收斂計畫](v0.4-simplification-plan.md)
 
 主要程式入口與模組請見專案根目錄的 `README.md`。

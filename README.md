@@ -21,7 +21,7 @@
 pixi install
 
 # 執行語音辨識（互動模式：選麥克風 → 按 Enter 開始錄音 → 再按 Enter 結束）
-pixi run python -m breeze_stt
+pixi run python -m breeze_stt mic
 # 或（相容舊指令）
 pixi run python run.py
 ```
@@ -30,13 +30,15 @@ pixi run python run.py
 
 > 下列 `pixi run python run.py` 與 `pixi run python -m breeze_stt` 等價；`run.py` 只是相容入口。
 
+> v0.4 起建議使用子命令：`mic`、`file`、`wake`、`enroll`、`users`、`devices`。舊版 flags 仍可用，但會顯示 deprecation warning。
+
 ### 安裝成 Python package
 
 ```bash
 pip install -e .
 
 breeze-stt --help
-breeze-stt --file recording.wav
+breeze-stt file recording.wav
 ```
 
 也可以：
@@ -64,6 +66,15 @@ print(text)
 
 本專案提供六種操作模式，可依需求選擇。
 
+| 指令 | 功能 |
+|---|---|
+| `breeze-stt mic` | 麥克風錄音（預設） |
+| `breeze-stt file PATH` | 音檔轉錄 |
+| `breeze-stt wake` | 喚醒詞模式 |
+| `breeze-stt enroll USER` | 註冊聲紋 |
+| `breeze-stt users` | 列出／刪除使用者 |
+| `breeze-stt devices` | 列出輸入裝置 |
+
 ---
 
 ### 1. 按鍵控制錄音（無參數，預設模式）
@@ -71,7 +82,7 @@ print(text)
 適合**第一次使用**，程式會引導你選擇麥克風，按 Enter 控制開始與結束錄音。
 
 ```bash
-pixi run python run.py
+pixi run python -m breeze_stt mic
 ```
 
 **執行流程**：
@@ -108,12 +119,12 @@ pixi run python run.py
 
 ---
 
-### 2. 列出音訊裝置（`--list-devices`）
+### 2. 列出音訊裝置（`devices`）
 
 預先查看所有可用的麥克風裝置、host API 與 index，不執行辨識。
 
 ```bash
-pixi run python run.py --list-devices
+pixi run python -m breeze_stt devices
 # 或
 pixi run list-devices
 ```
@@ -135,8 +146,8 @@ pixi run list-devices
 已知裝置時，可用 index、名稱片段或角色（`laptop`／`headset`）直接指定麥克風。未指定 `--duration` 時為按鍵控制錄音，指定則為固定秒數。
 
 ```bash
-pixi run python run.py --device laptop           # 筆電麥克風，按鍵控制
-pixi run python run.py --device laptop --duration 30  # 固定 30 秒
+pixi run python -m breeze_stt mic --device laptop           # 筆電麥克風，按鍵控制
+pixi run python -m breeze_stt mic --device laptop --duration 30  # 固定 30 秒
 ```
 
 **適合情境**：已確定要用哪支麥克風（例如 headset），不想每次都被提示選擇。
@@ -149,26 +160,26 @@ pixi run python run.py --device laptop --duration 30  # 固定 30 秒
 
 ```bash
 # 按鍵控制（無 --duration，預設模式）
-pixi run python run.py
+pixi run python -m breeze_stt mic
 
 # 固定 5 秒（快速測試）
-pixi run python run.py --duration 5
+pixi run python -m breeze_stt mic --duration 5
 
 # 固定 30 秒，指定裝置
-pixi run python run.py --device laptop --duration 30
+pixi run python -m breeze_stt mic --device laptop --duration 30
 ```
 
 **適合情境**：需要精確控制錄音長度，或希望自動停止不需手動操作。
 
 ---
 
-### 5. 音檔直接辨識（`--file`）
+### 5. 音檔直接辨識（`file`）
 
 跳過麥克風錄音，直接辨識已存在的音檔。wav、flac、ogg、mp3 由 soundfile 直接解讀；m4a、aac 等 soundfile 不支援的格式會自動改用 ffmpeg 解碼（pixi 環境已內建 ffmpeg，pip 安裝則需先安裝系統 ffmpeg）。
 
 ```bash
-pixi run python run.py --file your_audio.wav
-pixi run python run.py --file recording.m4a
+pixi run python -m breeze_stt file your_audio.wav
+pixi run python -m breeze_stt file recording.m4a
 ```
 
 **執行流程**：
@@ -197,26 +208,26 @@ pixi run python run.py --file recording.m4a
 
 ---
 
-### 6. 喚醒詞 + 多用戶聲紋（`--wake`）
+### 6. 喚醒詞 + 多用戶聲紋（`wake`）
 
 持續監聽喚醒詞；偵測到後先用聲紋確認是哪一位已註冊使用者，通過後才啟動 Breeze ASR 25。這是 v1 的「共用喚醒詞 + 每人聲紋」模式。
 
 ```bash
 # 第一次使用：互動註冊；會自動下載 KWS 與聲紋模型（約 58MB）
-pixi run python run.py --enroll alice
+pixi run python -m breeze_stt enroll alice
 
 # 也可以用現有音檔註冊
-pixi run python run.py --enroll alice --enroll-files a1.wav a2.wav a3.wav
+pixi run python -m breeze_stt enroll alice --files a1.wav a2.wav a3.wav
 
 # 查看已註冊使用者
-pixi run python run.py --users
+pixi run python -m breeze_stt users
 
 # 啟動喚醒詞模式
-pixi run python run.py --wake
+pixi run python -m breeze_stt wake
 
 # 中文喚醒詞（需先以此關鍵詞註冊）
-pixi run python run.py --keyword ni_hao_xiaobu --enroll alice
-pixi run python run.py --keyword ni_hao_xiaobu --wake
+pixi run python -m breeze_stt enroll alice --keyword ni_hao_xiaobu
+pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
 ```
 
 支援的喚醒詞：
@@ -254,38 +265,44 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 
 ### 參數參考
 
-| 參數 | 型別 | 預設值 | 說明 |
+> 完整清單請用 `breeze-stt <command> --help`。舊版 flat flags 仍可用，但只作為相容層。
+
+| 子命令 | 用途 |
+|---|---|
+| `mic` | 麥克風錄音並轉錄 |
+| `file PATH` | 轉錄指定音檔 |
+| `wake` | always-on KWS → 聲紋 → ASR |
+| `enroll USER` | 互動或由音檔註冊聲紋 |
+| `users` | 列出已註冊使用者 |
+| `users delete USER` | 刪除已註冊使用者 |
+| `devices` | 列出音訊輸入裝置 |
+
+| 參數 | 適用子命令 | 預設值 | 說明 |
 |---|---|---|---|
-| `--duration` | int | 無（按鍵模式） | 固定錄音秒數；未指定則以 Enter 控制開始/結束 |
-| `--device` | str | 系統預設 | 裝置 index、名稱片段、`laptop`、`headset` 或 `default` |
-| `--list-devices` | flag | — | 列出可用裝置後結束，不執行辨識 |
-| `--file` | str | — | 音檔路徑（指定後跳過麥克風錄音） |
-| `--compute-type` | str | `float16` | 推論精度：`float16`/`int8_float16`/`int8`；低 VRAM 建議 `int8_float16` |
-| `--beam-size` | int | `5` | ASR beam search 大小 |
-| `--initial-prompt` | str | — | Whisper initial prompt（提示領域用詞） |
-| `--hotwords` | str | — | Whisper hotwords（空白分隔的專有名詞） |
-| `--asr-threads` | int | `4` | ASR CPU fallback 使用的 threads |
-| `--kws-threads` | int | `1` | KWS 推論 threads |
-| `--sv-threads` | int | `1` | 聲紋推論 threads |
-| `--wake` | flag | — | 持續監聽喚醒詞，通過聲紋後啟動 ASR |
-| `--enroll` | str | — | 註冊使用者聲紋 |
-| `--enroll-files` | list | — | 以現有音檔註冊（需搭配 `--enroll`） |
-| `--enroll-count` | int | `3` | 互動註冊錄音次數 |
-| `--users` | flag | — | 列出已註冊使用者 |
-| `--delete-user` | str | — | 刪除已註冊使用者 |
-| `--keyword` | str | 沿用註冊詞／`hey_breeze` | 喚醒詞：`hey_breeze`、`ni_hao_xiaobu` 或 `xiao_jiang` |
-| `--threshold` | float | 每人註冊門檻 | 聲紋相似度門檻；指定時覆蓋個人門檻 |
-| `--margin` | float | `0.1` | 第一名與第二名的分數差 |
-| `--silence` | float | `0.8` | 指令結束的靜音秒數 |
-| `--max-command` | float | `10` | 指令最長秒數 |
-| `--wait-command` | float | `5` | 喚醒後等待指令開始的秒數 |
-| `--ack` | str | `toast` | 喚醒回應：`toast`／`popup`／`beep`／`text`／`none` |
-| `--data-dir` | str | `~/.breeze_stt` | 使用者聲紋資料目錄 |
-| `--models-dir` | str | 自動 | KWS／聲紋模型目錄（`models/` 或 `~/.cache/breeze_stt/models`） |
+| `--duration` | `mic` | 無（按鍵模式） | 固定錄音秒數 |
+| `--device` | `mic`、`wake`、`enroll` | 系統預設 | 裝置 index、名稱片段、`laptop`、`headset` 或 `default` |
+| `--compute-type` | `mic`、`file`、`wake` | `float16` | 推論精度：`float16`／`int8_float16`／`int8` |
+| `--beam-size` | `mic`、`file`、`wake` | `5` | ASR beam search 大小 |
+| `--initial-prompt` | `mic`、`file`、`wake` | — | Whisper initial prompt |
+| `--hotwords` | `mic`、`file`、`wake` | — | Whisper hotwords |
+| `--asr-threads` | `mic`、`file`、`wake` | `4` | ASR CPU fallback threads |
+| `--kws-threads` | `wake` | `1` | KWS 推論 threads |
+| `--sv-threads` | `wake`、`enroll` | `1` | 聲紋推論 threads |
+| `--keyword` | `wake`、`enroll` | 沿用註冊詞／`hey_breeze` | `hey_breeze`、`ni_hao_xiaobu` 或 `xiao_jiang` |
+| `--threshold` | `wake`、`enroll` | 每人註冊門檻 | 聲紋相似度門檻 |
+| `--margin` | `wake` | `0.1` | 第一名與第二名的分數差 |
+| `--silence` | `wake` | `0.8` | 指令結束的靜音秒數 |
+| `--max-command` | `wake` | `10` | 指令最長秒數 |
+| `--wait-command` | `wake` | `5` | 喚醒後等待指令開始的秒數 |
+| `--ack` | `wake` | `toast` | `toast`／`popup`／`beep`／`text`／`none` |
+| `--data-dir` | `wake`、`enroll`、`users` | `~/.breeze_stt` | 使用者聲紋資料目錄 |
+| `--models-dir` | `wake`、`enroll` | 自動 | KWS／聲紋模型目錄 |
+| `--files` | `enroll` | — | 以現有音檔註冊（至少 2 個） |
+| `--count` | `enroll` | `3` | 互動註冊錄音次數 |
 
-> **注意**：`--file` 與 `--device`／`--duration` 互斥；同時指定會直接顯示參數錯誤，不會忽略。
+> `file PATH` 使用位置參數，不接受 `--device`／`--duration`；音檔模式不需要麥克風。
 
-> 建議使用 `--device laptop` 選筆電麥克風；不要依賴固定 index，因為 Windows 重開或藍牙重連後 index 會變。
+> 建議使用 `breeze-stt mic --device laptop` 選筆電麥克風；不要依賴固定 index，因為 Windows 重開或藍牙重連後 index 會變。
 
 ---
 
@@ -305,7 +322,7 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 
 ```bash
 pixi install
-pixi run python run.py
+pixi run python -m breeze_stt mic
 ```
 
 > pixi 會一併安裝 portaudio、libsndfile 與 ffmpeg，不需要再以 `apt` 安裝這些套件。Jetson（linux-aarch64）不在 pixi 支援平台內，請使用選項 B。
@@ -323,9 +340,9 @@ source .venv/bin/activate
 pip install -r requirements-linux.txt
 
 # 3. 執行
-breeze-stt
+breeze-stt mic
 # 或
-python -m breeze_stt
+python -m breeze_stt mic
 ```
 
 或使用一鍵安裝腳本：
@@ -348,12 +365,12 @@ bash install_linux.sh
 2. **compute_type 設定** — 預設 `float16`（需 ~3-4GB VRAM）。**Orin Nano 4GB 建議改用 `int8_float16`** 避免 OOM：
 
    ```bash
-   python run.py --compute-type int8_float16
+   python -m breeze_stt mic --compute-type int8_float16
    ```
 
    可用值：`float16`（最佳品質）、`int8_float16`（平衡）、`int8`（最省記憶體、CPU 推論適用）。
 
-3. **麥克風權限** — 目前使用者需在 `audio` 群組（`sudo usermod -aG audio $USER`，重新登入後生效），或透過 PulseAudio／PipeWire 取得權限。可用 `arecord -l` 確認 ALSA 裝置，再以 `breeze-stt --list-devices` 查看 sounddevice 索引。
+3. **麥克風權限** — 目前使用者需在 `audio` 群組（`sudo usermod -aG audio $USER`，重新登入後生效），或透過 PulseAudio／PipeWire 取得權限。可用 `arecord -l` 確認 ALSA 裝置，再以 `breeze-stt devices` 查看 sounddevice 索引。
 
 4. **ARM64 wheel** — `faster-whisper` 依賴 `ctranslate2`，[PyPI](https://pypi.org/project/ctranslate2/) 雖有 aarch64 wheel，但 CUDA 支援視版本而定；若 `get_cuda_device_count()` 為 0，請參考 [CTranslate2 文件](https://github.com/OpenNMT/CTranslate2#building)自行編譯。
 
@@ -496,16 +513,16 @@ breeze-asr-inference/
 └── models/                # 自動下載的模型（不納入版控）
 ```
 
-> `test.wav` 是本機測試用音檔，因含個人語音內容不納入版控；請以 `--file` 指定自己的音檔。
+> `test.wav` 是本機測試用音檔，因含個人語音內容不納入版控；請以 `breeze-stt file PATH` 指定自己的音檔。
 
 ### Package 架構
 
 ```
 python -m breeze_stt / breeze-stt（breeze_stt.cli）
-├── --users / --delete-user → UserStore
-├── --enroll → EnrollmentService + SpeakerVerifier
-├── --wake → WakeSession（KWS → 聲紋 → ASR）
-└── --file / 麥克風 → AsrEngine
+├── users / users delete → UserStore
+├── enroll → EnrollmentService + SpeakerVerifier
+├── wake → WakeSession（KWS → 聲紋 → ASR）
+└── file / mic → AsrEngine
 
 breeze_stt.audio        → resample / CommandRecorder / ffmpeg fallback
 breeze_stt.asr          → AsrEngine（lazy load、CUDA→CPU、clean transcript）
@@ -544,7 +561,7 @@ breeze_stt.ack          → AckNotifier
 
 ### 找不到麥克風，或出現 `PortAudioError`
 
-1. 先執行 `pixi run python -m breeze_stt --list-devices` 確認裝置編號。
+1. 先執行 `pixi run python -m breeze_stt devices` 確認裝置名稱。
 2. Windows：設定 → 隱私權 → 麥克風 → 允許桌面應用程式存取麥克風。
 3. Linux：確認使用者在 `audio` 群組，且 PulseAudio／PipeWire 正常運作。
 4. 若出現 `PortAudio library not found`，請用 pixi 安裝環境，或安裝 `portaudio19-dev`。

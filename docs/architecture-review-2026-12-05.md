@@ -57,7 +57,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 封裝驗證：
 
-- `pip wheel . --no-deps` 成功產生 `breeze_stt-0.3.0-py3-none-any.whl`
+- `pip wheel . --no-deps` 成功產生 `breeze_stt-0.4.0-py3-none-any.whl`
 - wheel 在暫存目錄中可獨立 `import breeze_stt`
 - `python -m breeze_stt --help` 可在非專案目錄執行
 - `sounddevice` 改成函式內延遲載入，沒有 PortAudio 時仍可 import 套件與使用 ASR API
@@ -113,7 +113,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 42 個單元測試：
+目前共有 47 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords
@@ -131,8 +131,8 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 - 假麥克風串流 `Hey Breeze` → 聲紋 → ASR
 - 假麥克風串流 `你好小布` → 聲紋 → ASR
-- `--file test.wav` 實際 Breeze ASR 推論
-- `--wake` 真實麥克風啟動與 Ctrl+C 結束
+- `breeze-stt file test.wav` 實際 Breeze ASR 推論
+- `breeze-stt wake` 真實麥克風啟動與 Ctrl+C 結束
 
 ---
 

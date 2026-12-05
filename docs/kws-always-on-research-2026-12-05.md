@@ -670,7 +670,7 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
 1. 在 Jetson 上做 sherpa-onnx KWS PoC。
 2. 測「Hey Breeze」「你好小布」「小布小布」三個詞。
 3. 量測 CPU、延遲、誤觸率。
-4. 整合 `--wake` 模式與 Breeze ASR 25。
+4. 整合 `wake` 子命令與 Breeze ASR 25。
 
 ### 中期（產品化）
 
@@ -741,12 +741,12 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
 - `breeze_stt.wake_engine`：sherpa-onnx KWS 與模型管理
 - `breeze_stt.wake_session`：always-on 喚醒 → 聲紋 → ASR
 - `breeze_stt.voiceprint`：多用戶聲紋
-- `breeze_stt.cli`：`--wake`、`--enroll`、`--users`、`--file`
+- `breeze_stt.cli`：`wake`、`enroll`、`users`、`file`
 
 流程：
 
 ```text
---wake
+wake
   ├─ 開啟麥克風串流
   ├─ 初始化 sherpa-onnx KeywordSpotter
   ├─ ring buffer（1–1.5 秒）

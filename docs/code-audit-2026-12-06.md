@@ -13,7 +13,7 @@
 - `tests/test_docstrings.py`：檢查 module／public class／function／method／property 的 docstring
 - `mypy`：公開模組型別檢查
 - `coverage.py`：行／分支覆蓋率
-- `unittest`：42 個測試
+- `unittest`：47 個測試
 - `pip install -e .`、`pip wheel`：封裝驗證
 
 ---
@@ -97,17 +97,17 @@ mypy breeze_stt
 Success: no issues found in 11 source files
 
 python -m unittest discover -s tests
-Ran 42 tests
+Ran 47 tests
 OK
 
 coverage report
-TOTAL 56%
+TOTAL 58%
 
 python -m compileall -q breeze_stt tests run.py
 OK
 
 pip wheel . --no-deps -w dist
-breeze_stt-0.3.0-py3-none-any.whl
+breeze_stt-0.4.0-py3-none-any.whl
 ```
 
 額外驗證：
@@ -115,9 +115,9 @@ breeze_stt-0.3.0-py3-none-any.whl
 - wheel 在暫存目錄可獨立 `import breeze_stt`
 - `python -m breeze_stt --help` 可在非專案目錄執行
 - `breeze-stt` console script 可用
-- `--device laptop` 解析到 Intel 筆電麥克風
-- `--device headset` 解析到 WASAPI 耳機麥克風
-- `--file test.wav` ASR 正常
+- `breeze-stt mic --device laptop` 可解析到 Intel 筆電麥克風
+- `breeze-stt mic --device headset` 可解析到 WASAPI 耳機麥克風
+- `breeze-stt file test.wav` ASR 正常
 
 ---
 
@@ -136,7 +136,7 @@ breeze_stt-0.3.0-py3-none-any.whl
 
 - `ruff check` / `ruff format --check` 全數通過
 - 公開 object 都有 docstring，並有測試防止回歸
-- 42 個測試通過
+- 47 個測試通過
 - wheel 可建置並獨立 import
 
 後續若新增功能，應依照 `docs/coding-standards.md` 與本報告的檢查清單執行。

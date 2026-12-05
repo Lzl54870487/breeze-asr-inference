@@ -60,7 +60,8 @@ print(user, score, all_scores)
 ## 音訊工具
 
 ```python
-from breeze_stt import CommandRecorder, load_audio, record_audio, resample, rms
+from breeze_stt import CommandRecorder, load_audio, record_audio, resample
+from breeze_stt.audio import rms
 
 audio = load_audio("48k_stereo.wav")         # 自動轉 16kHz mono
 print(rms(audio))

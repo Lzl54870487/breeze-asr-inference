@@ -165,7 +165,7 @@ def run_wake(args: argparse.Namespace) -> int:
     data_dir = _data_dir(args)
     store = UserStore(data_dir / "users.json")
     if not store.users:
-        print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
+        print("尚未註冊任何使用者，請先執行 breeze-stt enroll USER。", file=sys.stderr)
         return 1
 
     keyword = _resolve_keyword(args, store)
@@ -263,8 +263,8 @@ def run_microphone(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the command-line argument parser."""
+def _build_legacy_parser() -> argparse.ArgumentParser:
+    """Build the deprecated flat parser."""
     parser = argparse.ArgumentParser(description="Breeze ASR 25 - 麥克風／音檔語音辨識")
     parser.add_argument(
         "--duration", type=int, default=None, help="固定錄音秒數（未指定則以 Enter 控制開始/結束）"
@@ -340,10 +340,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
-    """Validate arguments, dispatch a mode, and return an exit code."""
-    parser = build_parser()
-    args = parser.parse_args()
+def _legacy_main(argv: list[str] | None = None) -> int:
+    """Run the deprecated flat CLI for backward compatibility."""
+    parser = _build_legacy_parser()
+    args = parser.parse_args(argv)
 
     uses_microphone = bool(
         args.wake
@@ -412,6 +412,199 @@ def main() -> int:
     if args.file:
         return run_file(args)
     return run_microphone(args)
+
+
+def _add_device_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--device",
+        type=str,
+        default=None,
+        help="輸入裝置：index、名稱片段、laptop、headset 或 default",
+    )
+
+
+def _add_asr_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--compute-type",
+        type=str,
+        default="float16",
+        choices=["float16", "int8_float16", "int8"],
+        help="模型推論精度（預設 float16）",
+    )
+    parser.add_argument("--beam-size", type=int, default=5, help="ASR beam search 大小")
+    parser.add_argument("--initial-prompt", type=str, default=None, help="Whisper initial prompt")
+    parser.add_argument("--hotwords", type=str, default=None, help="Whisper hotwords")
+    parser.add_argument("--asr-threads", type=int, default=4, help="ASR CPU threads")
+
+
+def _add_paths(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--data-dir", type=str, default=None, help="使用者資料目錄")
+    parser.add_argument("--models-dir", type=str, default=None, help="模型目錄")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the v0.4 subcommand parser."""
+    parser = argparse.ArgumentParser(
+        prog="breeze-stt",
+        description="Breeze ASR 25、喚醒詞與聲紋工具",
+    )
+    parser.set_defaults(
+        command="mic",
+        duration=None,
+        device=None,
+        compute_type="float16",
+        beam_size=5,
+        initial_prompt=None,
+        hotwords=None,
+        asr_threads=4,
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    mic = subparsers.add_parser("mic", help="麥克風錄音並轉錄")
+    mic.add_argument("--duration", type=int, default=None, help="固定錄音秒數")
+    _add_device_option(mic)
+    _add_asr_options(mic)
+
+    file_parser = subparsers.add_parser("file", help="轉錄音檔")
+    file_parser.add_argument("file", metavar="PATH", help="音檔路徑")
+    _add_asr_options(file_parser)
+
+    wake = subparsers.add_parser("wake", help="always-on 喚醒詞")
+    _add_device_option(wake)
+    _add_asr_options(wake)
+    _add_paths(wake)
+    wake.add_argument("--kws-threads", type=int, default=1, help="KWS threads")
+    wake.add_argument("--sv-threads", type=int, default=1, help="聲紋 threads")
+    wake.add_argument(
+        "--keyword",
+        choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
+        default=None,
+        help="喚醒詞；預設沿用註冊詞",
+    )
+    wake.add_argument("--threshold", type=float, default=None, help="聲紋門檻")
+    wake.add_argument("--margin", type=float, default=0.1, help="第一名／第二名分數差")
+    wake.add_argument("--silence", type=float, default=0.8, help="指令結束靜音秒數")
+    wake.add_argument("--max-command", type=float, default=10.0, help="指令最長秒數")
+    wake.add_argument("--wait-command", type=float, default=5.0, help="等待指令秒數")
+    wake.add_argument(
+        "--ack",
+        choices=["toast", "popup", "beep", "text", "none"],
+        default="toast",
+        help="喚醒回應方式",
+    )
+
+    enroll = subparsers.add_parser("enroll", help="註冊使用者聲紋")
+    enroll.add_argument("enroll", metavar="USER", help="使用者名稱")
+    enroll.add_argument("--files", dest="enroll_files", nargs="+", default=None, help="註冊音檔")
+    enroll.add_argument("--count", dest="enroll_count", type=int, default=3, help="互動錄音次數")
+    enroll.add_argument("--threshold", type=float, default=None, help="聲紋門檻")
+    enroll.add_argument(
+        "--keyword",
+        choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
+        default=None,
+        help="喚醒詞",
+    )
+    _add_device_option(enroll)
+    enroll.add_argument("--sv-threads", type=int, default=1, help="聲紋 threads")
+    _add_paths(enroll)
+
+    users = subparsers.add_parser("users", help="列出或刪除使用者")
+    users.add_argument("action", nargs="?", choices=["list", "delete"], default="list")
+    users.add_argument("user", nargs="?", help="要刪除的使用者")
+    users.add_argument("--data-dir", type=str, default=None, help="使用者資料目錄")
+
+    subparsers.add_parser("devices", help="列出音訊輸入裝置")
+    return parser
+
+
+def _resolve_device(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.device is None:
+        return
+    try:
+        args.device = AudioDeviceManager.from_sounddevice().resolve(args.device).index
+    except (AudioDeviceError, OSError) as exc:
+        parser.error(str(exc))
+
+
+def _validate_asr(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.beam_size < 1:
+        parser.error("--beam-size 必須大於 0")
+    if args.asr_threads < 1:
+        parser.error("--asr-threads 必須大於 0")
+
+
+def _validate_wake(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.threshold is not None and not 0.0 < args.threshold <= 1.0:
+        parser.error("--threshold 必須在 0 到 1 之間")
+    if not 0.0 <= args.margin <= 1.0:
+        parser.error("--margin 必須在 0 到 1 之間")
+    if args.silence <= 0 or args.max_command <= 0 or args.wait_command <= 0:
+        parser.error("時間參數必須大於 0")
+    if args.kws_threads < 1 or args.sv_threads < 1:
+        parser.error("threads 必須大於 0")
+
+
+def _dispatch_v4(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    command = args.command or "mic"
+    if command == "devices":
+        return 0 if list_devices() > 0 else 1
+    if command == "users":
+        if args.action == "delete":
+            if not args.user:
+                parser.error("users delete 需要使用者名稱")
+            args.delete_user = args.user
+            return run_delete_user(args)
+        return run_users(args)
+    if command in {"mic", "wake", "enroll"}:
+        _resolve_device(parser, args)
+    if command == "mic":
+        _validate_asr(parser, args)
+        if args.duration is not None and args.duration <= 0:
+            parser.error("--duration 必須大於 0")
+        return run_microphone(args)
+    if command == "file":
+        _validate_asr(parser, args)
+        if not Path(args.file).expanduser().is_file():
+            parser.error(f"找不到音檔：{args.file}")
+        return run_file(args)
+    if command == "enroll":
+        if args.enroll_count < 2:
+            parser.error("--count 至少為 2")
+        if args.threshold is not None and not 0.0 < args.threshold <= 1.0:
+            parser.error("--threshold 必須在 0 到 1 之間")
+        if args.sv_threads < 1:
+            parser.error("--sv-threads 必須大於 0")
+        return run_enroll(args)
+    if command == "wake":
+        _validate_asr(parser, args)
+        _validate_wake(parser, args)
+        return run_wake(args)
+    parser.error(f"未知 command：{command}")
+    return 2
+
+
+def _is_legacy_invocation(argv: list[str]) -> bool:
+    if not argv:
+        return False
+    first = argv[0]
+    if first in {"-h", "--help"}:
+        return False
+    return first.startswith("-")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Dispatch a subcommand, with deprecated flat-flag compatibility."""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if _is_legacy_invocation(arguments):
+        print(
+            "警告：舊版 flags 已 deprecated；請改用 "
+            "breeze-stt mic/file/wake/enroll/users/devices。",
+            file=sys.stderr,
+        )
+        return _legacy_main(arguments)
+    parser = build_parser()
+    args = parser.parse_args(arguments)
+    return _dispatch_v4(parser, args)
 
 
 def run() -> int:
