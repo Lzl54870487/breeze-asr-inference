@@ -134,10 +134,10 @@ def run_users(args: argparse.Namespace) -> int:
     """Print enrolled voiceprint users."""
     data_dir = _data_dir(args)
     store = UserStore(data_dir / "users.json")
-    words = load_wake_words(data_dir)
     if not store.users:
         print("尚未註冊任何使用者。")
         return 0
+    words = load_wake_words(data_dir)
 
     print("=== 已註冊使用者 ===")
     print(f"{'使用者':<20} {'聲紋數':>6} {'門檻':>6} {'喚醒詞':<18} 更新時間")

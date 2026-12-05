@@ -1,4 +1,5 @@
 import io
+import json
 import tarfile
 import tempfile
 import types
@@ -83,6 +84,28 @@ class KeywordFileTest(unittest.TestCase):
             validate_wake_tokens("x iǎo", tokens_path)
             with self.assertRaises(ValueError):
                 validate_wake_tokens("x unknown", tokens_path)
+
+    def test_custom_store_rejects_invalid_tag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wake_words.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "words": {
+                            "custom_word": {
+                                "tokens": "x",
+                                "tag": "WRONG_TAG",
+                                "display": "自訂",
+                            }
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                WakeWordStore(path)
 
     def test_kws_variant_and_decoder_options_are_passed_through(self):
         class FakeSpotter:

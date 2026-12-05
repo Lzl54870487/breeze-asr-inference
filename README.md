@@ -617,6 +617,28 @@ CPU 模式仍可執行，但 1.5B 模型推論速度會明顯變慢。
 
 ---
 
+## 更新日誌
+
+### 0.5.0（2026-12-06）
+
+- 支援同時監聽多個已註冊喚醒詞。
+- 新增 `keywords` 子命令，可用 pypinyin 即時新增中文喚醒詞。
+- 新增 KWS chunk size／precision／score／threshold／beam 參數。
+- 新增 `--kws-profile low-power` 與 `pixi run wake-low-power`。
+- 新增 `--challenge digits` 隨機數字防重播驗證。
+- 喚醒串流支援非 16kHz 麥克風自動重採樣。
+- KWS 模型壓縮檔加入安全解壓檢查。
+- 喚醒後在指令錄音期間背景預載 ASR。
+- 公開版本升至 `0.5.0`。
+
+### 0.4.0（2026-12-06）
+
+- CLI 改為 `mic`／`file`／`wake`／`enroll`／`users`／`devices` 子命令。
+- 精簡 top-level 公開 API。
+- 補上 CI、coverage、wheel 與文件同步。
+
+---
+
 ## Git 提交歷史
 
 最新提交請執行 `git log --oneline --decorate`；本文件不維護靜態歷史清單。

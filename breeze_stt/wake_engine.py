@@ -267,6 +267,8 @@ class WakeWordStore:
         for key, raw in data["words"].items():
             if not isinstance(key, str) or not isinstance(raw, dict):
                 raise ValueError(f"喚醒詞資料格式錯誤：{self.path}")
+            if key != _normalize_wake_key(key):
+                raise ValueError(f"自訂喚醒詞 key 格式錯誤：{key}")
             if key in WAKE_WORDS:
                 raise ValueError(f"自訂喚醒詞不可覆蓋內建詞：{key}")
             tokens = raw.get("tokens")
@@ -281,6 +283,8 @@ class WakeWordStore:
                 or not display
             ):
                 raise ValueError(f"喚醒詞資料格式錯誤：{self.path}")
+            if tag != f"CUSTOM_{key.upper()}":
+                raise ValueError(f"自訂喚醒詞 tag 格式錯誤：{tag}")
             words[key] = WakeWord(key=key, tokens=tokens, tag=tag, display=display)
         self._words = words
 

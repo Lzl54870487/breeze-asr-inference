@@ -13,7 +13,7 @@
 - `tests/test_docstrings.py`：檢查 module／public class／function／method／property 的 docstring
 - `mypy`：公開模組型別檢查
 - `coverage.py`：行／分支覆蓋率
-- `unittest`：69 個測試
+- `unittest`：70 個測試
 - `pip install -e .`、`pip wheel`：封裝驗證
 
 ---
@@ -109,7 +109,7 @@ mypy breeze_stt
 Success: no issues found in 11 source files
 
 python -m unittest discover -s tests
-Ran 69 tests
+Ran 70 tests
 OK
 
 coverage report
@@ -119,7 +119,7 @@ python -m compileall -q breeze_stt tests run.py
 OK
 
 pip wheel . --no-deps -w dist
-breeze_stt-0.4.0-py3-none-any.whl
+breeze_stt-0.5.0-py3-none-any.whl
 ```
 
 額外驗證：
@@ -148,7 +148,7 @@ breeze_stt-0.4.0-py3-none-any.whl
 
 - `ruff check` / `ruff format --check` 全數通過
 - 公開 object 都有 docstring，並有測試防止回歸
-- 69 個測試通過
+- 70 個測試通過
 - wheel 可建置並獨立 import
 
 後續若新增功能，應依照 `docs/coding-standards.md` 與本報告的檢查清單執行。
