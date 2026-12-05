@@ -604,7 +604,11 @@ def main(argv: list[str] | None = None) -> int:
         return _legacy_main(arguments)
     parser = build_parser()
     args = parser.parse_args(arguments)
-    return _dispatch_v4(parser, args)
+    try:
+        return _dispatch_v4(parser, args)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"錯誤：{exc}", file=sys.stderr)
+        return 1
 
 
 def run() -> int:

@@ -1,4 +1,5 @@
 import sys
+import threading
 import types
 import unittest
 from unittest.mock import patch
@@ -11,9 +12,10 @@ from breeze_stt.wake_session import WakeSession
 
 
 class FakeStream:
-    def __init__(self, chunks):
+    def __init__(self, chunks, check=None):
         self.chunks = list(chunks)
         self.position = 0
+        self.check = check
 
     def __enter__(self):
         return self
@@ -24,6 +26,8 @@ class FakeStream:
     def read(self, block):
         if self.position >= len(self.chunks):
             raise KeyboardInterrupt
+        if self.check is not None:
+            self.check(self.position)
         chunk = self.chunks[self.position]
         self.position += 1
         return chunk.reshape(-1, 1), False
@@ -65,18 +69,35 @@ class FakeAsr:
     def __init__(self):
         self.texts = []
 
+    def load(self):
+        self.loaded = True
+
     def transcribe(self, audio):
         self.texts.append("測試")
         return "測試"
 
 
+class PreloadAsr(FakeAsr):
+    loaded = False
+
+    def __init__(self):
+        super().__init__()
+        self.load_calls = 0
+        self.started = threading.Event()
+
+    def load(self):
+        self.load_calls += 1
+        self.started.set()
+        self.loaded = True
+
+
 class WakeSessionTest(unittest.TestCase):
-    def _run_session(self, store, chunks):
+    def _run_session(self, store, chunks, asr=None, stream_check=None):
         module = types.ModuleType("sounddevice")
         module.PortAudioError = type("PortAudioError", (Exception,), {})
-        module.InputStream = lambda **kwargs: FakeStream(chunks)
+        module.InputStream = lambda **kwargs: FakeStream(chunks, stream_check)
         engine = FakeEngine()
-        asr = FakeAsr()
+        asr = asr or FakeAsr()
         session = WakeSession(
             engine=engine,
             verifier=FakeVerifier(),
@@ -108,6 +129,25 @@ class WakeSessionTest(unittest.TestCase):
         ]
         _engine, asr = self._run_session(FakeStore(identified=False), chunks)
         self.assertEqual(asr.texts, [])
+
+    def test_asr_preload_starts_before_command_recording(self):
+        chunks = [np.zeros(1600, dtype=np.float32) for _ in range(10)] + [
+            np.full(1600, 0.1, dtype=np.float32) for _ in range(25)
+        ]
+        asr = PreloadAsr()
+
+        def check(position):
+            if position == 6:
+                self.assertTrue(asr.started.wait(0.5))
+
+        _engine, _asr = self._run_session(
+            FakeStore(),
+            chunks,
+            asr=asr,
+            stream_check=check,
+        )
+        self.assertEqual(asr.load_calls, 1)
+        self.assertEqual(asr.texts, ["測試"])
 
     def test_no_users_returns_error(self):
         with patch("breeze_stt.wake_session.sys.stderr"):

@@ -70,7 +70,12 @@ class AsrEngine:
         if self._model is not None:
             return self._model
 
-        from faster_whisper import WhisperModel
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise RuntimeError(
+                "缺少 faster-whisper，請先執行 `pixi install` 或 `pip install -e .`。"
+            ) from exc
 
         try:
             self._model = WhisperModel(

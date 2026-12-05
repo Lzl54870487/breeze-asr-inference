@@ -3,7 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -79,6 +79,13 @@ class CliDispatchTest(unittest.TestCase):
         with patch.object(sys, "argv", ["breeze-stt", "unknown"]):
             with self.assertRaises(SystemExit):
                 main()
+
+    def test_new_command_errors_are_reported_without_traceback(self):
+        with patch.object(sys, "argv", ["breeze-stt", "wake"]):
+            with patch("breeze_stt.cli.run_wake", side_effect=RuntimeError("boom")):
+                with redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(main(), 1)
+        self.assertIn("錯誤：boom", error.getvalue())
 
     def test_invalid_mode_combination(self):
         with patch.object(sys, "argv", ["breeze-stt", "--users", "--wake"]):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from collections import deque
 
 import numpy as np
@@ -66,6 +67,8 @@ class WakeSession:
             max_seconds=max_command,
             wait_seconds=wait_command,
         )
+        self._asr_preload_thread: threading.Thread | None = None
+        self._asr_preload_error: Exception | None = None
 
     def run(self) -> int:
         """Listen until interrupted and transcribe accepted commands.
@@ -74,7 +77,7 @@ class WakeSession:
             Process exit code: 0 on normal shutdown, 1 on device/setup errors.
         """
         if not self.store.users:
-            print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
+            print("尚未註冊任何使用者，請先執行 breeze-stt enroll USER。", file=sys.stderr)
             return 1
 
         try:
@@ -149,6 +152,7 @@ class WakeSession:
                     print("在", flush=True)
                     if self.ack.mode != "text":
                         self.ack.notify("在")
+                    self._start_asr_preload()
                     asr_prefix = pre_audio[-int(0.5 * self.sample_rate) :]
                     audio, spoke = self.recorder.record(
                         stream,
@@ -159,6 +163,7 @@ class WakeSession:
                         print("沒有收到指令音訊。", file=sys.stderr)
                     else:
                         try:
+                            self._wait_for_asr_preload()
                             if not self.asr.loaded:
                                 print("載入 Breeze ASR 25...", file=sys.stderr)
                             text = self.asr.transcribe(audio)
@@ -172,11 +177,43 @@ class WakeSession:
         except sd.PortAudioError as exc:
             print(f"錯誤：無法開啟麥克風：{exc}", file=sys.stderr)
             print(
-                "請確認裝置支援 16kHz，或先以 --list-devices 檢查。",
+                "請確認裝置支援 16kHz，或先以 breeze-stt devices 檢查。",
                 file=sys.stderr,
             )
             return 1
         return 0
+
+    def _start_asr_preload(self) -> None:
+        if self.asr.loaded:
+            return
+        if self._asr_preload_thread is not None and self._asr_preload_thread.is_alive():
+            return
+
+        self._asr_preload_error = None
+
+        def load() -> None:
+            try:
+                self.asr.load()
+            except Exception as exc:  # ASR load errors are reported after command capture.
+                self._asr_preload_error = exc
+
+        self._asr_preload_thread = threading.Thread(
+            target=load,
+            name="breeze-stt-asr-preload",
+            daemon=True,
+        )
+        self._asr_preload_thread.start()
+
+    def _wait_for_asr_preload(self) -> None:
+        thread = self._asr_preload_thread
+        if thread is None:
+            return
+        thread.join()
+        self._asr_preload_thread = None
+        if self._asr_preload_error is not None:
+            error = self._asr_preload_error
+            self._asr_preload_error = None
+            raise RuntimeError(f"ASR 模型載入失敗：{error}") from error
 
     def _reset(self, ring: deque[np.ndarray]) -> None:
         self.engine.reset()

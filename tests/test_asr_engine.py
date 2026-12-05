@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -26,6 +27,12 @@ class AsrEngineTest(unittest.TestCase):
         engine = AsrEngine(initial_prompt="開會", hotwords="Breeze ASR 25")
         self.assertEqual(engine.initial_prompt, "開會")
         self.assertEqual(engine.hotwords, "Breeze ASR 25")
+
+    def test_missing_faster_whisper_is_reported_as_runtime_error(self):
+        engine = AsrEngine()
+        with patch("builtins.__import__", side_effect=ImportError("missing")):
+            with self.assertRaisesRegex(RuntimeError, "faster-whisper"):
+                engine.load()
 
 
 if __name__ == "__main__":

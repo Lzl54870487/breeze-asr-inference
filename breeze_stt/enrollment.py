@@ -98,7 +98,7 @@ class EnrollmentService:
 
     def _load_files(self, files: list[str]) -> list[np.ndarray] | None:
         if len(files) < 2:
-            print("錯誤：--enroll-files 至少需要 2 個音檔。", file=sys.stderr)
+            print("錯誤：至少需要 2 個註冊音檔。", file=sys.stderr)
             return None
 
         audios = []
@@ -114,7 +114,7 @@ class EnrollmentService:
     def _record(self) -> list[np.ndarray] | None:
         if not sys.stdin.isatty():
             print(
-                "錯誤：非互動環境無法錄音，請改用 --enroll-files 指定音檔。",
+                "錯誤：非互動環境無法錄音，請改用 breeze-stt enroll USER --files 指定音檔。",
                 file=sys.stderr,
             )
             return None

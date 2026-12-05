@@ -84,7 +84,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 | KWS | 使用 chunk-8 int8 encoder/joiner；`--kws-threads` 可調 |
 | 聲紋 | CAM++ 27MB、192 維；`--sv-threads` 可調 |
 | ASR | `--beam-size`、`--asr-threads`、`--compute-type` 可調 |
-| ASR 載入 | 只在第一次通過聲紋後載入，之後重用 |
+| ASR 載入 | 通過聲紋後在背景載入，與指令錄音重疊；之後重用 |
 | ASR 解碼 | `condition_on_previous_text=False`，降低短指令重複幻覺 |
 | 模型下載 | 註冊只下載聲紋模型；喚醒模式才下載 KWS |
 
@@ -113,7 +113,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 47 個單元測試：
+目前共有 50 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords

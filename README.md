@@ -254,7 +254,8 @@ pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
 | 降低 ASR 延遲 | 降低 `--beam-size`（例如 3，準確率可能略降） |
 | 降低喚醒 CPU | KWS 使用 int8 chunk-8；`--kws-threads 1` |
 | 聲紋加速 | `--sv-threads` 依 CPU 核心數調整 |
-| 避免 ASR 常駐 | 預設只在通過聲紋後載入 Breeze ASR 25 |
+| 縮短首次喚醒延遲 | 通過聲紋後在背景預載 ASR，與指令錄音重疊 |
+| 避免 ASR 常駐 | 預設不在待機時載入 Breeze ASR 25 |
 
 ### 提升辨識準確度
 
