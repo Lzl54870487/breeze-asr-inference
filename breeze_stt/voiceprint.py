@@ -65,7 +65,7 @@ class SpeakerVerifier:
         )
         if not config.validate():
             raise RuntimeError(f"聲紋模型設定無效：{model_path}")
-        self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
+        self._extractor: Any = sherpa_onnx.SpeakerEmbeddingExtractor(config)
         self.dim = int(self._extractor.dim)
 
     def embed(self, samples: np.ndarray, sample_rate: int = 16000) -> np.ndarray:

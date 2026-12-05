@@ -270,7 +270,7 @@ class WakeWordEngine:
         self.data_dir = Path(data_dir) if data_dir else DEFAULT_DATA_DIR
         keywords_file = write_keyword_file(self.data_dir, keyword)
 
-        self._spotter = sherpa_onnx.KeywordSpotter(
+        self._spotter: Any = sherpa_onnx.KeywordSpotter(
             tokens=str(paths.kws_dir / "tokens.txt"),
             encoder=str(paths.kws_dir / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
             decoder=str(paths.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"),

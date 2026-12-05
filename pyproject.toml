@@ -100,6 +100,20 @@ warn_unused_ignores = true
 module = "tests.*"
 disallow_untyped_defs = false
 
+[[tool.mypy.overrides]]
+module = [
+    "sounddevice",
+    "sounddevice.*",
+    "sherpa_onnx",
+    "sherpa_onnx.*",
+    "faster_whisper",
+    "faster_whisper.*",
+    "soundfile",
+    "soundfile.*",
+]
+follow_imports = "skip"
+ignore_missing_imports = true
+
 [tool.coverage.run]
 source = ["breeze_stt"]
 branch = true
