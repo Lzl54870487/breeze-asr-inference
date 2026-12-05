@@ -34,6 +34,13 @@ class RunCliTest(unittest.TestCase):
         args = build_parser().parse_args(["--wake", "--keyword", "xiao_jiang"])
         self.assertEqual(args.keyword, "xiao_jiang")
 
+    def test_asr_prompt_options(self):
+        args = build_parser().parse_args(
+            ["--file", "a.wav", "--initial-prompt", "開會", "--hotwords", "Breeze"]
+        )
+        self.assertEqual(args.initial_prompt, "開會")
+        self.assertEqual(args.hotwords, "Breeze")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -112,10 +112,10 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 24 個單元測試：
+目前共有 26 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
-- `test_asr_engine.py`：文字清理、空音訊、參數驗證
+- `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords
 - `test_voiceprint.py`：註冊、辨識、margin、個人門檻、持久化
 - `test_wake_engine.py`：keyword 檔（含 `xiao_jiang`）、模型路徑
 - `test_run_cli.py`：CLI 預設值與新參數

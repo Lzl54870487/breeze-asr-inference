@@ -4,5 +4,6 @@
 - [多用戶聲紋註冊與個人化喚醒規劃](multi-user-voiceprint-plan-2026-12-05.md)
 - [專案架構與程式維護審查](architecture-review-2026-12-05.md)
 - [Python API 使用方式](python-api.md)
+- [Breeze ASR 25 微調與 few-shot 評估](asr-fine-tuning-plan-2026-12-06.md)
 
 主要程式入口與模組請見專案根目錄的 `README.md`。

@@ -242,6 +242,11 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | 聲紋加速 | `--sv-threads` 依 CPU 核心數調整 |
 | 避免 ASR 常駐 | 預設只在通過聲紋後載入 Breeze ASR 25 |
 
+### 提升辨識準確度
+
+1. 先用 `--hotwords` / `--initial-prompt` 改善專有名詞與領域用詞，不需要重新訓練。
+2. 如果仍不足，再評估 LoRA 微調；完整分析見 [`docs/asr-fine-tuning-plan-2026-12-06.md`](docs/asr-fine-tuning-plan-2026-12-06.md)。
+
 ---
 
 ### 參數參考
@@ -254,6 +259,8 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `--file` | str | — | 音檔路徑（指定後跳過麥克風錄音） |
 | `--compute-type` | str | `float16` | 推論精度：`float16`/`int8_float16`/`int8`；低 VRAM 建議 `int8_float16` |
 | `--beam-size` | int | `5` | ASR beam search 大小 |
+| `--initial-prompt` | str | — | Whisper initial prompt（提示領域用詞） |
+| `--hotwords` | str | — | Whisper hotwords（空白分隔的專有名詞） |
 | `--asr-threads` | int | `4` | ASR CPU fallback 使用的 threads |
 | `--kws-threads` | int | `1` | KWS 推論 threads |
 | `--sv-threads` | int | `1` | 聲紋推論 threads |
@@ -274,6 +281,8 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `--models-dir` | str | 自動 | KWS／聲紋模型目錄（`models/` 或 `~/.cache/breeze_stt/models`） |
 
 > **注意**：`--file` 與 `--device`／`--duration` 互斥；同時指定會直接顯示參數錯誤，不會忽略。
+
+> 可使用環境變數 `BREEZE_STT_DEVICE=4` 固定使用筆電麥克風，避免每次都輸入 `--device 4`。
 
 ---
 

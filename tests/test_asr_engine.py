@@ -22,6 +22,11 @@ class AsrEngineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             AsrEngine(beam_size=0)
 
+    def test_prompt_options(self):
+        engine = AsrEngine(initial_prompt="開會", hotwords="Breeze ASR 25")
+        self.assertEqual(engine.initial_prompt, "開會")
+        self.assertEqual(engine.hotwords, "Breeze ASR 25")
+
 
 if __name__ == "__main__":
     unittest.main()

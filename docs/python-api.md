@@ -28,6 +28,15 @@ text = engine.transcribe(audio)
 print(text)
 ```
 
+需要提示領域用詞時：
+
+```python
+engine = AsrEngine(
+    initial_prompt="以下是台灣辦公室的會議記錄。",
+    hotwords="Breeze ASR 25 小蔣 專案代號",
+)
+```
+
 `AsrEngine` 會在第一次 `transcribe()` 時載入 Breeze ASR 25；CUDA 失敗會自動退回 CPU/int8。
 
 ## 聲紋註冊與比對
@@ -88,6 +97,7 @@ if hit:
 |---|---|
 | `BREEZE_STT_MODELS_DIR` | KWS／聲紋模型目錄 |
 | `BREEZE_STT_DATA_DIR` | 使用者聲紋與 keyword 檔目錄 |
+| `BREEZE_STT_DEVICE` | 預設麥克風裝置編號（例如筆電麥克風 `4`） |
 
 沒有設定時：
 

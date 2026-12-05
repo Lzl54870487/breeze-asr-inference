@@ -174,6 +174,8 @@ def run_wake(args) -> int:
             compute_type=args.compute_type,
             cpu_threads=args.asr_threads,
             beam_size=args.beam_size,
+            initial_prompt=args.initial_prompt,
+            hotwords=args.hotwords,
         ),
         wake_word=WAKE_WORDS[keyword],
         device=args.device,
@@ -192,6 +194,8 @@ def _run_asr(audio, args) -> None:
         compute_type=args.compute_type,
         cpu_threads=args.asr_threads,
         beam_size=args.beam_size,
+        initial_prompt=args.initial_prompt,
+        hotwords=args.hotwords,
     )
     with Timer("載入模型"):
         engine.load()
@@ -257,6 +261,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="模型推論精度（預設 float16；VRAM 不足可用 int8_float16）")
     parser.add_argument("--beam-size", type=int, default=5,
                         help="ASR beam search 大小（預設 5）")
+    parser.add_argument("--initial-prompt", type=str, default=None,
+                        help="Whisper initial prompt（提示領域用詞）")
+    parser.add_argument("--hotwords", type=str, default=None,
+                        help="Whisper hotwords（空白分隔的專有名詞）")
     parser.add_argument("--asr-threads", type=int, default=4,
                         help="ASR CPU threads（CPU fallback 時使用，預設 4）")
     parser.add_argument("--kws-threads", type=int, default=1,
@@ -301,6 +309,24 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+
+    uses_microphone = bool(
+        args.wake
+        or args.enroll
+        or (
+            not args.file
+            and not args.users
+            and not args.delete_user
+            and not args.list_devices
+        )
+    )
+    if args.device is None and uses_microphone:
+        configured_device = os.environ.get("BREEZE_STT_DEVICE")
+        if configured_device:
+            try:
+                args.device = int(configured_device)
+            except ValueError:
+                parser.error("BREEZE_STT_DEVICE 必須是裝置編號整數")
 
     mode_count = sum(
         bool(value)

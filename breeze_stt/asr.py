@@ -24,6 +24,8 @@ class AsrEngine:
         cpu_threads: int = 4,
         beam_size: int = 5,
         language: str = "zh",
+        initial_prompt: str | None = None,
+        hotwords: str | None = None,
     ) -> None:
         if compute_type not in {"float16", "int8_float16", "int8"}:
             raise ValueError(f"不支援的 compute_type：{compute_type}")
@@ -36,6 +38,8 @@ class AsrEngine:
         self.cpu_threads = cpu_threads
         self.beam_size = beam_size
         self.language = language
+        self.initial_prompt = initial_prompt
+        self.hotwords = hotwords
         self._model = None
 
     @property
@@ -71,10 +75,17 @@ class AsrEngine:
             return ""
 
         model = self.load()
+        options = {}
+        if self.initial_prompt:
+            options["initial_prompt"] = self.initial_prompt
+        if self.hotwords:
+            options["hotwords"] = self.hotwords
+
         segments, _info = model.transcribe(
             samples,
             beam_size=self.beam_size,
             language=self.language,
             condition_on_previous_text=False,
+            **options,
         )
         return clean_transcript("".join(segment.text for segment in segments))
