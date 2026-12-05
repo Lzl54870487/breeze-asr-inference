@@ -8,6 +8,17 @@
 
 ## 1. 語言與相容性
 
+### CodeGraph-first
+
+- 本專案使用 `.codegraph/` 索引。
+- 了解架構、symbol、call path、impact 或找程式碼時，先用：
+  - MCP：`codegraph_explore`
+  - CLI：`codegraph explore "<query>"`、`codegraph node "<symbol>"`
+- **不要用 `rg`、`grep`、`find` 或大範圍檔案掃描來找程式碼**，除非 CodeGraph 不可用；若必須 fallback，先說明原因。
+- 若 `.codegraph/` 不存在，先詢問使用者是否執行 `codegraph init`；索引是使用者決策。
+- 一次使用窄範圍查詢，取代多次搜尋與整檔讀取。
+- CodeGraph 已回傳的檔案不要重讀；只針對它沒回傳的檔案做 targeted read。
+
 - Python 版本：`>=3.10`
 - 使用 `from __future__ import annotations`
 - 公開 API 必須有型別註解
