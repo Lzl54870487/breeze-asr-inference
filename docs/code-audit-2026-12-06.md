@@ -11,7 +11,9 @@
 - `ruff check`：PEP 8、import、未使用符號、現代型別、bugbear、RUF
 - `ruff format --check`：PEP 8 相容格式化
 - `tests/test_docstrings.py`：檢查 module／public class／function／method／property 的 docstring
-- `unittest`：33 個測試
+- `mypy`：公開模組型別檢查
+- `coverage.py`：行／分支覆蓋率
+- `unittest`：42 個測試
 - `pip install -e .`、`pip wheel`：封裝驗證
 
 ---
@@ -89,11 +91,17 @@ ruff check breeze_stt run.py tests
 All checks passed!
 
 ruff format --check breeze_stt run.py tests
-20 files already formatted
+23 files already formatted
+
+mypy breeze_stt
+Success: no issues found in 11 source files
 
 python -m unittest discover -s tests
-Ran 33 tests
+Ran 42 tests
 OK
+
+coverage report
+TOTAL 56%
 
 python -m compileall -q breeze_stt tests run.py
 OK
@@ -115,9 +123,8 @@ breeze_stt-0.3.0-py3-none-any.whl
 
 ## 5. 尚未完成
 
-- 尚未加入 `mypy` 或 pyright 的完整型別檢查
-- 尚未量測 coverage 百分比
-- 尚未建立 CI workflow
+- 尚未在 CI 加上 coverage badge
+- 尚未把 coverage 門檻拉到 60% 以上（目前為 55%）
 - 尚未在 Jetson 上重跑完整硬體驗證
 - 少數第三方型別（sounddevice、sherpa-onnx）沒有 stub，因此型別檢查可能需忽略
 
@@ -129,7 +136,7 @@ breeze_stt-0.3.0-py3-none-any.whl
 
 - `ruff check` / `ruff format --check` 全數通過
 - 公開 object 都有 docstring，並有測試防止回歸
-- 33 個測試通過
+- 42 個測試通過
 - wheel 可建置並獨立 import
 
 後續若新增功能，應依照 `docs/coding-standards.md` 與本報告的檢查清單執行。

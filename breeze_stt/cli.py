@@ -7,6 +7,10 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import TracebackType
+from typing import Literal
+
+import numpy as np
 
 if sys.platform == "win32":
     # conda 環境中的 Intel MKL 與 faster-whisper 使用的 LLVM OpenMP 會衝突。
@@ -61,12 +65,17 @@ class Timer:
         """Create a timer with a display name."""
         self.name = name
 
-    def __enter__(self):
+    def __enter__(self) -> Timer:
         """Start timing and return this timer."""
         self.start = time.perf_counter()
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> Literal[False]:
         """Print elapsed time when the block completed successfully."""
         if exc_type is None:
             elapsed = time.perf_counter() - self.start
@@ -74,15 +83,15 @@ class Timer:
         return False
 
 
-def _data_dir(args) -> Path:
+def _data_dir(args: argparse.Namespace) -> Path:
     return Path(args.data_dir).expanduser() if args.data_dir else DEFAULT_DATA_DIR
 
 
-def _models_dir(args) -> Path:
+def _models_dir(args: argparse.Namespace) -> Path:
     return Path(args.models_dir).expanduser() if args.models_dir else DEFAULT_MODELS_DIR
 
 
-def _resolve_keyword(args, store: UserStore) -> str | None:
+def _resolve_keyword(args: argparse.Namespace, store: UserStore) -> str | None:
     if args.keyword:
         return args.keyword
 
@@ -98,7 +107,7 @@ def _resolve_keyword(args, store: UserStore) -> str | None:
     return DEFAULT_KEYWORD
 
 
-def run_users(args) -> int:
+def run_users(args: argparse.Namespace) -> int:
     """Print enrolled voiceprint users."""
     store = UserStore(_data_dir(args) / "users.json")
     if not store.users:
@@ -121,7 +130,7 @@ def run_users(args) -> int:
     return 0
 
 
-def run_delete_user(args) -> int:
+def run_delete_user(args: argparse.Namespace) -> int:
     """Delete one enrolled user."""
     store = UserStore(_data_dir(args) / "users.json")
     if store.remove(args.delete_user):
@@ -131,7 +140,7 @@ def run_delete_user(args) -> int:
     return 1
 
 
-def run_enroll(args) -> int:
+def run_enroll(args: argparse.Namespace) -> int:
     """Enroll a user from the microphone or provided audio files."""
     speaker_model = ModelManager(_models_dir(args)).ensure_speaker()
     verifier = SpeakerVerifier(
@@ -151,7 +160,7 @@ def run_enroll(args) -> int:
     return service.enroll(args.enroll, args.enroll_files)
 
 
-def run_wake(args) -> int:
+def run_wake(args: argparse.Namespace) -> int:
     """Run the always-on wake-word, voiceprint, and ASR session."""
     data_dir = _data_dir(args)
     store = UserStore(data_dir / "users.json")
@@ -195,7 +204,7 @@ def run_wake(args) -> int:
     return session.run()
 
 
-def _run_asr(audio, args) -> None:
+def _run_asr(audio: np.ndarray, args: argparse.Namespace) -> None:
     engine = AsrEngine(
         compute_type=args.compute_type,
         cpu_threads=args.asr_threads,
@@ -213,7 +222,7 @@ def _run_asr(audio, args) -> None:
     print("================")
 
 
-def run_file(args) -> int:
+def run_file(args: argparse.Namespace) -> int:
     """Transcribe one audio file."""
     try:
         with Timer("載入音檔"):
@@ -231,7 +240,7 @@ def run_file(args) -> int:
     return 0
 
 
-def run_microphone(args) -> int:
+def run_microphone(args: argparse.Namespace) -> int:
     """Record from a microphone and transcribe it."""
     device = args.device if args.device is not None else select_device()
     try:

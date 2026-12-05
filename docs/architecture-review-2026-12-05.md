@@ -113,7 +113,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 33 個單元測試：
+目前共有 42 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords
@@ -123,6 +123,9 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 - `test_ack.py`：喚醒回應模式與參數驗證
 - `test_devices.py`：index、名稱、laptop／headset 與錯誤解析
 - `test_docstrings.py`：module／public class／function／method docstring 檢查
+- `test_wake_session.py`：喚醒流程、聲紋拒絕、空使用者
+- `test_enrollment.py`：檔案／麥克風註冊
+- `test_cli_dispatch.py`：CLI 分派與錯誤路徑
 
 另外做過：
 
@@ -139,7 +142,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 - 以真實台灣口音建立 5–10 人、多人、電視噪音的測試集。
 - 將簡單能量 VAD 換成 Silero VAD 或 WebRTC VAD。
 - anti-spoofing（重播攻擊）與資料庫加密。
-- 模型下載 checksum 與 CI。
+- 模型下載 checksum 與 coverage badge。
 
 ---
 

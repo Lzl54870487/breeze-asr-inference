@@ -8,6 +8,7 @@ import tarfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -278,7 +279,7 @@ class WakeWordEngine:
             keywords_file=str(keywords_file),
             provider="cpu",
         )
-        self._stream = None
+        self._stream: Any = None
 
     def reset(self) -> None:
         """Discard the current KWS stream state."""

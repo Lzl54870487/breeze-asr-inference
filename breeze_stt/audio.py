@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import soundfile as sf
@@ -15,7 +16,7 @@ from .devices import AudioDeviceError, AudioDeviceManager
 TARGET_SR = 16000
 
 
-def _sounddevice():
+def _sounddevice() -> Any:
     """Import PortAudio bindings only when microphone APIs are used."""
     import sounddevice
 
@@ -128,7 +129,12 @@ def _record_interactive_at(samplerate: int, device: int | None) -> np.ndarray:
     sd = _sounddevice()
     chunks: list[np.ndarray] = []
 
-    def callback(indata, _frames, _time, status):
+    def callback(
+        indata: Any,
+        _frames: int,
+        _time: Any,
+        status: Any,
+    ) -> None:
         if status:
             print(f"  [音訊警告] {status}", file=sys.stderr)
         chunks.append(indata.copy())
@@ -327,7 +333,7 @@ class CommandRecorder:
 
     def record(
         self,
-        stream,
+        stream: Any,
         initial: np.ndarray,
         sample_rate: int = TARGET_SR,
     ) -> tuple[np.ndarray, bool]:

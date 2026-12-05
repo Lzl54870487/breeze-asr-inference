@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -60,7 +61,7 @@ class AsrEngine:
         """Return whether the underlying Whisper model is loaded."""
         return self._model is not None
 
-    def load(self):
+    def load(self) -> Any:
         """Load Breeze ASR 25, falling back from CUDA to CPU if necessary.
 
         Returns:

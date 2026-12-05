@@ -469,6 +469,7 @@ breeze-asr-inference/
 ├── .git/                  # Git 版本控制
 ├── .gitattributes         # 統一換行格式（文字檔 LF、腳本 LF）
 ├── .gitignore             # 排除 .pixi/、.venv/、models/、__pycache__、*.wav、產出物等
+├── .github/workflows/     # GitHub Actions（ruff／mypy／tests／coverage／wheel）
 ├── .pixi/                 # pixi 虛擬環境（自動產生，不納入版本控制）
 ├── install_linux.sh       # Linux 一鍵安裝腳本
 ├── LICENSE                # Apache 2.0 授權

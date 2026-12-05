@@ -153,6 +153,10 @@ dataclass 的欄位用 class docstring 的 `Attributes` 說明；不要只寫「
 
 ```bash
 pixi run test
+pixi run mypy
+pixi run coverage
+pixi run lint
+pixi run format-check
 pixi run ruff check breeze_stt run.py tests
 pixi run ruff format --check breeze_stt run.py tests
 ```
@@ -182,6 +186,9 @@ pixi run ruff format --check breeze_stt run.py tests
 - [ ] `pixi run test` 全數通過
 - [ ] `ruff check` 通過
 - [ ] `ruff format --check` 通過
+- [ ] `mypy breeze_stt` 通過
+- [ ] coverage ≥ 55%
+- [ ] GitHub Actions `ci` 通過
 - [ ] 公開 API 有 docstring
 - [ ] 新行為有測試
 - [ ] 文件與版本已更新

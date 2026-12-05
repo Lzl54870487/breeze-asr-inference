@@ -1,0 +1,126 @@
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from breeze_stt.ack import AckNotifier
+from breeze_stt.wake_engine import WAKE_WORDS
+from breeze_stt.wake_session import WakeSession
+
+
+class FakeStream:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+        self.position = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, block):
+        if self.position >= len(self.chunks):
+            raise KeyboardInterrupt
+        chunk = self.chunks[self.position]
+        self.position += 1
+        return chunk.reshape(-1, 1), False
+
+
+class FakeEngine:
+    def __init__(self, hit_after=6):
+        self.calls = 0
+        self.hit_after = hit_after
+        self.reset_calls = 0
+
+    def accept(self, samples, sample_rate=16000):
+        self.calls += 1
+        return "XIAO_JIANG" if self.calls == self.hit_after else ""
+
+    def reset(self):
+        self.reset_calls += 1
+
+
+class FakeVerifier:
+    def embed(self, samples, sample_rate=16000):
+        return np.array([1.0, 0.0], dtype=np.float32)
+
+
+class FakeStore:
+    def __init__(self, identified=True):
+        self.users = {"alice": {}}
+        self.identified = identified
+
+    def identify(self, embedding, threshold=None, margin=0.1):
+        if not self.identified:
+            return None, 0.3, {"alice": 0.3}
+        return "alice", 0.9, {"alice": 0.9}
+
+
+class FakeAsr:
+    loaded = True
+
+    def __init__(self):
+        self.texts = []
+
+    def transcribe(self, audio):
+        self.texts.append("測試")
+        return "測試"
+
+
+class WakeSessionTest(unittest.TestCase):
+    def _run_session(self, store, chunks):
+        module = types.ModuleType("sounddevice")
+        module.PortAudioError = type("PortAudioError", (Exception,), {})
+        module.InputStream = lambda **kwargs: FakeStream(chunks)
+        engine = FakeEngine()
+        asr = FakeAsr()
+        session = WakeSession(
+            engine=engine,
+            verifier=FakeVerifier(),
+            store=store,
+            asr=asr,
+            wake_word=WAKE_WORDS["xiao_jiang"],
+            ack=AckNotifier("none"),
+            threshold=0.55,
+            silence=0.5,
+            max_command=1.0,
+            wait_command=1.0,
+        )
+        with patch.dict(sys.modules, {"sounddevice": module}):
+            with self.assertRaises(KeyboardInterrupt):
+                session.run()
+        return engine, asr
+
+    def test_accepted_trigger_runs_asr(self):
+        chunks = [np.zeros(1600, dtype=np.float32) for _ in range(10)] + [
+            np.full(1600, 0.1, dtype=np.float32) for _ in range(25)
+        ]
+        engine, asr = self._run_session(FakeStore(), chunks)
+        self.assertEqual(asr.texts, ["測試"])
+        self.assertGreaterEqual(engine.reset_calls, 1)
+
+    def test_rejected_speaker_skips_asr(self):
+        chunks = [np.zeros(1600, dtype=np.float32) for _ in range(10)] + [
+            np.full(1600, 0.1, dtype=np.float32) for _ in range(25)
+        ]
+        _engine, asr = self._run_session(FakeStore(identified=False), chunks)
+        self.assertEqual(asr.texts, [])
+
+    def test_no_users_returns_error(self):
+        with patch("breeze_stt.wake_session.sys.stderr"):
+            session = WakeSession(
+                engine=FakeEngine(),
+                verifier=FakeVerifier(),
+                store=type("EmptyStore", (), {"users": {}})(),
+                asr=FakeAsr(),
+                wake_word=WAKE_WORDS["xiao_jiang"],
+                ack=AckNotifier("none"),
+            )
+            self.assertEqual(session.run(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

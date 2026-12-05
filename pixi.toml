@@ -10,6 +10,10 @@ run = "python -m breeze_stt"
 list-devices = "python -m breeze_stt --list-devices"
 test = "python -m unittest discover -s tests -v"
 install = "pip install -e ."
+lint = "ruff check breeze_stt run.py tests"
+format-check = "ruff format --check breeze_stt run.py tests"
+mypy = "mypy breeze_stt"
+coverage = "python -m coverage run -m unittest discover -s tests && python -m coverage report -m"
 
 [dependencies]
 python = ">=3.11,<3.13"

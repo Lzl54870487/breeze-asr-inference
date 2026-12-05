@@ -84,7 +84,7 @@ class WakeSession:
             return 1
 
         block = max(1, int(0.1 * self.sample_rate))
-        ring = deque(maxlen=20)  # 2 seconds
+        ring: deque[np.ndarray] = deque(maxlen=20)  # 2 seconds
         print("===== 喚醒詞模式 =====")
         print(f"喚醒詞：{self.wake_word.display}")
         print(f"已註冊使用者：{', '.join(sorted(self.store.users))}")
@@ -178,6 +178,6 @@ class WakeSession:
             return 1
         return 0
 
-    def _reset(self, ring) -> None:
+    def _reset(self, ring: deque[np.ndarray]) -> None:
         self.engine.reset()
         ring.clear()

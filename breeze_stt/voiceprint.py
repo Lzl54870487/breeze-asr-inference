@@ -7,6 +7,7 @@ import os
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -103,7 +104,7 @@ class UserStore:
             path: Optional store path; defaults to ``~/.breeze_stt/users.json``.
         """
         self.path = Path(path) if path else DEFAULT_DATA_DIR / DEFAULT_USERS_FILE
-        self._data = {"version": SCHEMA_VERSION, "users": {}}
+        self._data: dict[str, Any] = {"version": SCHEMA_VERSION, "users": {}}
         self.load()
 
     def load(self) -> None:
@@ -134,7 +135,7 @@ class UserStore:
         os.replace(temporary, self.path)
 
     @property
-    def users(self) -> dict:
+    def users(self) -> dict[str, Any]:
         """Return the raw user records keyed by user name."""
         return self._data["users"]
 

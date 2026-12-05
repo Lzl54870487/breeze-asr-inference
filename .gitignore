@@ -17,6 +17,12 @@ build/
 dist/
 *.egg-info/
 
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
 # Temp audio
 *.wav
 
