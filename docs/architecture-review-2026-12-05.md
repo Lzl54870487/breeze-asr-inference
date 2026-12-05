@@ -32,6 +32,7 @@
 
 ```text
 run.py             CLI 解析與模式分派
+ack.py             喚醒回應（「在」toast／popup／beep）
 audio.py           音訊裝置、錄音、重採樣、ffmpeg、CommandRecorder
 asr_engine.py      AsrEngine（lazy load、CUDA→CPU、轉錄後處理）
 wake_engine.py     ModelManager、WakeWord、WakeWordEngine
@@ -92,13 +93,14 @@ tests/             audio / ASR / voiceprint / wake engine / CLI 測試
 
 ## 6. 測試
 
-目前共有 19 個單元測試：
+目前共有 24 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證
 - `test_voiceprint.py`：註冊、辨識、margin、個人門檻、持久化
-- `test_wake_engine.py`：keyword 檔、模型路徑
+- `test_wake_engine.py`：keyword 檔（含 `xiao_jiang`）、模型路徑
 - `test_run_cli.py`：CLI 預設值與新參數
+- `test_ack.py`：喚醒回應模式與參數驗證
 
 另外做過：
 

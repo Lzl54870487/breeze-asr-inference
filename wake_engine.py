@@ -48,6 +48,12 @@ WAKE_WORDS: dict[str, WakeWord] = {
         tag="NI_HAO_XIAOBU",
         display="你好小布",
     ),
+    "xiao_jiang": WakeWord(
+        key="xiao_jiang",
+        tokens="x iǎo j iǎng x iǎo j iǎng",
+        tag="XIAO_JIANG",
+        display="小蔣小蔣",
+    ),
 }
 DEFAULT_KEYWORD = "hey_breeze"
 

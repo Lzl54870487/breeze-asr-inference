@@ -54,11 +54,13 @@ pixi run python run.py --users
 pixi run python run.py --enroll alice
 pixi run python run.py --wake
 pixi run python run.py --keyword ni_hao_xiaobu --wake
+pixi run python run.py --keyword xiao_jiang --wake
 ```
 
 實作檔案：
 
 - `audio.py`：音訊擷取、重採樣、ffmpeg 解碼、CommandRecorder
+- `ack.py`：喚醒後的「在」toast／彈窗／嗶聲回饋
 - `asr_engine.py`：Breeze ASR 25 推論與文字清理
 - `enrollment.py`：互動與檔案註冊流程
 - `wake_engine.py`：KWS 引擎、模型下載、喚醒詞定義

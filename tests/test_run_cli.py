@@ -10,6 +10,7 @@ class RunCliTest(unittest.TestCase):
         self.assertIsNone(args.keyword)
         self.assertIsNone(args.threshold)
         self.assertEqual(args.beam_size, 5)
+        self.assertEqual(args.ack, "toast")
 
     def test_voiceprint_options(self):
         args = build_parser().parse_args(
@@ -28,6 +29,10 @@ class RunCliTest(unittest.TestCase):
         self.assertEqual(args.keyword, "ni_hao_xiaobu")
         self.assertAlmostEqual(args.threshold, 0.65)
         self.assertEqual(args.sv_threads, 2)
+
+    def test_xiao_jiang_keyword(self):
+        args = build_parser().parse_args(["--wake", "--keyword", "xiao_jiang"])
+        self.assertEqual(args.keyword, "xiao_jiang")
 
 
 if __name__ == "__main__":

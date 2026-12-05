@@ -27,6 +27,7 @@ def _configure_stdio() -> None:
 _configure_stdio()
 
 try:
+    from ack import AckNotifier
     from audio import (
         list_devices,
         load_audio,
@@ -180,6 +181,8 @@ def run_wake(args) -> int:
         margin=args.margin,
         silence=args.silence,
         max_command=args.max_command,
+        wait_command=args.wait_command,
+        ack=AckNotifier(args.ack),
     )
     return session.run()
 
@@ -272,7 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="列出已註冊使用者")
     parser.add_argument("--delete-user", metavar="USER", default=None,
                         help="刪除已註冊使用者")
-    parser.add_argument("--keyword", choices=["hey_breeze", "ni_hao_xiaobu"],
+    parser.add_argument("--keyword", choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
                         default=None,
                         help="喚醒詞（預設沿用註冊時的喚醒詞，否則 hey_breeze）")
     parser.add_argument("--threshold", type=float, default=None,
@@ -283,6 +286,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="指令結束的靜音秒數（預設 0.8）")
     parser.add_argument("--max-command", type=float, default=10.0,
                         help="指令最長秒數（預設 10）")
+    parser.add_argument("--wait-command", type=float, default=5.0,
+                        help="喚醒後等待指令開始的秒數（預設 5）")
+    parser.add_argument("--ack", choices=["toast", "popup", "beep", "text", "none"],
+                        default="toast",
+                        help="喚醒回應方式（預設 toast，右上角顯示「在」）")
     parser.add_argument("--data-dir", type=str, default=None,
                         help="使用者資料目錄（預設 ~/.breeze_stt）")
     parser.add_argument("--models-dir", type=str, default=None,
@@ -320,6 +328,8 @@ def main() -> int:
         parser.error(f"找不到音檔：{args.file}")
     if args.silence <= 0 or args.max_command <= 0:
         parser.error("--silence 與 --max-command 必須大於 0")
+    if args.wait_command <= 0:
+        parser.error("--wait-command 必須大於 0")
     if args.kws_threads < 1 or args.sv_threads < 1 or args.asr_threads < 1:
         parser.error("threads 參數必須大於 0")
     if args.beam_size < 1:

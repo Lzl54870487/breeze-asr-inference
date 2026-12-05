@@ -8,6 +8,7 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 
+from ack import AckNotifier
 from audio import CommandRecorder, TARGET_SR
 from asr_engine import AsrEngine
 from voiceprint import SpeakerVerifier, UserStore
@@ -30,6 +31,8 @@ class WakeSession:
         margin: float = 0.1,
         silence: float = 0.8,
         max_command: float = 10.0,
+        wait_command: float = 5.0,
+        ack: AckNotifier | None = None,
         sample_rate: int = TARGET_SR,
     ) -> None:
         self.engine = engine
@@ -41,7 +44,12 @@ class WakeSession:
         self.threshold = threshold
         self.margin = margin
         self.sample_rate = sample_rate
-        self.recorder = CommandRecorder(silence=silence, max_seconds=max_command)
+        self.ack = ack or AckNotifier("text")
+        self.recorder = CommandRecorder(
+            silence=silence,
+            max_seconds=max_command,
+            wait_seconds=wait_command,
+        )
 
     def run(self) -> int:
         if not self.store.users:
@@ -111,6 +119,9 @@ class WakeSession:
                         f"使用者：{user}（相似度 {score:.3f}）",
                         flush=True,
                     )
+                    print("在", flush=True)
+                    if self.ack.mode != "text":
+                        self.ack.notify("在")
                     asr_prefix = pre_audio[-int(0.5 * self.sample_rate):]
                     audio, spoke = self.recorder.record(
                         stream,

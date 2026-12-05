@@ -192,10 +192,13 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 |---|---|
 | `hey_breeze`（預設） | Hey Breeze |
 | `ni_hao_xiaobu` | 你好小布 |
+| `xiao_jiang` | 小蔣小蔣 |
 
 聲紋資料預設存在 `~/.breeze_stt/users.json`；只儲存 embedding，不儲存原始音檔。模型下載到專案下的 `models/`（已加入 `.gitignore`）。
 
 > **注意**：聲紋不是高安全性的密碼。若產品需要「只有本人」的資安等級，需額外加 anti-spoofing 或第二因素驗證。
+
+通過聲紋後預設會在螢幕右上角顯示「在」toast 約 1.4 秒；可用 `--ack popup` 改成中央彈窗、`--ack text` 只輸出終端文字，或 `--ack none` 關閉提示。
 
 ---
 
@@ -230,11 +233,13 @@ pixi run python run.py --keyword ni_hao_xiaobu --wake
 | `--enroll-count` | int | `3` | 互動註冊錄音次數 |
 | `--users` | flag | — | 列出已註冊使用者 |
 | `--delete-user` | str | — | 刪除已註冊使用者 |
-| `--keyword` | str | 沿用註冊詞／`hey_breeze` | 喚醒詞：`hey_breeze` 或 `ni_hao_xiaobu` |
+| `--keyword` | str | 沿用註冊詞／`hey_breeze` | 喚醒詞：`hey_breeze`、`ni_hao_xiaobu` 或 `xiao_jiang` |
 | `--threshold` | float | 每人註冊門檻 | 聲紋相似度門檻；指定時覆蓋個人門檻 |
 | `--margin` | float | `0.1` | 第一名與第二名的分數差 |
 | `--silence` | float | `0.8` | 指令結束的靜音秒數 |
 | `--max-command` | float | `10` | 指令最長秒數 |
+| `--wait-command` | float | `5` | 喚醒後等待指令開始的秒數 |
+| `--ack` | str | `toast` | 喚醒回應：`toast`／`popup`／`beep`／`text`／`none` |
 | `--data-dir` | str | `~/.breeze_stt` | 使用者聲紋資料目錄 |
 | `--models-dir` | str | `./models` | KWS／聲紋模型目錄 |
 
@@ -426,6 +431,7 @@ breeze-asr-inference/
 ├── README.md              # 本文件
 ├── requirements-linux.txt # Linux pip 依賴清單
 ├── run.py                 # 主程式（ASR／喚醒詞／註冊 CLI）
+├── ack.py                 # 喚醒回應（「在」toast／彈窗／嗶聲）
 ├── audio.py               # 音訊擷取、重採樣、ffmpeg 解碼、VAD
 ├── asr_engine.py          # Breeze ASR 25 / faster-whisper 封裝
 ├── enrollment.py          # 聲紋註冊流程
