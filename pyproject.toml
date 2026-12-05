@@ -26,6 +26,7 @@ classifiers = [
 dependencies = [
     "faster-whisper>=1.1.0",
     "numpy>=1.26.0",
+    "pypinyin>=0.55.0",
     "sherpa-onnx>=2.0.3",
     "sounddevice>=0.5.1",
     "soundfile>=0.12.0",

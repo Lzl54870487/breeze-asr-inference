@@ -41,9 +41,9 @@ breeze_stt/
   audio.py                音訊裝置、錄音、重採樣、ffmpeg、CommandRecorder
   asr.py                  AsrEngine（lazy load、CUDA→CPU、轉錄後處理）
   devices.py              音訊裝置列舉、名稱／角色解析
-  wake_engine.py          ModelManager、WakeWord、WakeWordEngine
+  wake_engine.py          ModelManager、WakeWordStore、WakeWord、WakeWordEngine
   voiceprint.py           SpeakerVerifier、UserStore
-  wake_session.py         WakeSession（always-on 迴圈、pre-roll、聲紋、ASR）
+  wake_session.py         WakeSession（always-on、pre-roll、聲紋、防重播、ASR）
   enrollment.py           EnrollmentService（互動與檔案註冊）
 tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 ```
@@ -68,7 +68,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 |---|---|
 | `AsrEngine` | 載入 Breeze ASR 25、CUDA/CPU fallback、轉錄與文字清理 |
 | `WakeWordEngine` | 單一 KWS 串流與命中結果 |
-| `WakeSession` | 喚醒後的狀態機：pre-roll → 聲紋 → 指令錄音 → ASR |
+| `WakeSession` | 喚醒後的狀態機：pre-roll → 聲紋 → 選用防重播 → 指令錄音 → ASR |
 | `SpeakerVerifier` | 音訊 → 正規化聲紋 embedding |
 | `UserStore` | 多用戶 JSON、正規化、1:N 搜尋、門檻與 margin |
 | `EnrollmentService` | 註冊流程與品質檢查 |
@@ -81,7 +81,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 | 項目 | 調整 |
 |---|---|
-| KWS | 使用 chunk-8 int8 encoder/joiner；`--kws-threads` 可調 |
+| KWS | 支援多關鍵詞、chunk-8／16、int8／fp32、score／threshold；`low-power` 使用 chunk-16 |
 | 聲紋 | CAM++ 27MB、192 維；`--sv-threads` 可調 |
 | ASR | `--beam-size`、`--asr-threads`、`--compute-type` 可調 |
 | ASR 載入 | 通過聲紋後在背景載入，與指令錄音重疊；之後重用 |
@@ -114,7 +114,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 57 個單元測試：
+目前共有 69 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords

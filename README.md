@@ -64,7 +64,7 @@ print(text)
 
 ## 使用方式
 
-本專案提供六種操作模式，可依需求選擇。
+本專案提供七種操作模式，可依需求選擇。
 
 | 指令 | 功能 |
 |---|---|
@@ -210,7 +210,7 @@ pixi run python -m breeze_stt file recording.m4a
 
 ### 6. 喚醒詞 + 多用戶聲紋（`wake`）
 
-持續監聽喚醒詞；偵測到後先用聲紋確認是哪一位已註冊使用者，通過後才啟動 Breeze ASR 25。這是 v1 的「共用喚醒詞 + 每人聲紋」模式。
+持續監聽喚醒詞；偵測到後先用聲紋確認是哪一位已註冊使用者，通過後才啟動 Breeze ASR 25。若不同使用者註冊了不同喚醒詞，`wake` 會同時監聽所有已註冊的喚醒詞。
 
 ```bash
 # 第一次使用：互動註冊；會自動下載 KWS 與聲紋模型（約 58MB）
@@ -222,12 +222,27 @@ pixi run python -m breeze_stt enroll alice --files a1.wav a2.wav a3.wav
 # 查看已註冊使用者
 pixi run python -m breeze_stt users
 
+# 新增任意中文喚醒詞；會用 pypinyin 轉成模型音素
+pixi run python -m breeze_stt keywords add "小愛小愛"
+pixi run python -m breeze_stt keywords
+
+# 用自訂喚醒詞註冊
+pixi run python -m breeze_stt enroll alice --keyword xiao_ai_xiao_ai
+
 # 啟動喚醒詞模式
 pixi run python -m breeze_stt wake
 
-# 中文喚醒詞（需先以此關鍵詞註冊）
+# 只監聽指定喚醒詞
 pixi run python -m breeze_stt enroll alice --keyword ni_hao_xiaobu
 pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
+
+# 低功耗 KWS：chunk-16，約快 30%，代價是多約 160ms 延遲
+pixi run python -m breeze_stt wake --kws-profile low-power
+# 或
+pixi run wake-low-power
+
+# 選用防重播驗證：喚醒後要求說出隨機 4 位數字
+pixi run python -m breeze_stt wake --challenge digits
 ```
 
 支援的喚醒詞：
@@ -237,12 +252,15 @@ pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
 | `hey_breeze`（預設） | Hey Breeze |
 | `ni_hao_xiaobu` | 你好小布 |
 | `xiao_jiang` | 小蔣小蔣 |
+| 自訂 key | 例如 `xiao_ai_xiao_ai` → 小愛小愛 |
 
-聲紋資料預設存在 `~/.breeze_stt/users.json`；只儲存 embedding，不儲存原始音檔。模型會優先使用目前目錄的 `models/`；若不存在則使用 `~/.cache/breeze_stt/models`（可用 `--models-dir` 或 `BREEZE_STT_MODELS_DIR` 覆寫）。
+聲紋資料預設存在 `~/.breeze_stt/users.json`，自訂喚醒詞存在 `~/.breeze_stt/wake_words.json`；只儲存 embedding，不儲存原始音檔。模型會優先使用目前目錄的 `models/`；若不存在則使用 `~/.cache/breeze_stt/models`（可用 `--models-dir` 或 `BREEZE_STT_MODELS_DIR` 覆寫）。
 
-> **注意**：聲紋不是高安全性的密碼。若產品需要「只有本人」的資安等級，需額外加 anti-spoofing 或第二因素驗證。
+> **注意**：聲紋不是高安全性的密碼。`--challenge digits` 是低成本的防重播措施，不是完整的 anti-spoofing；若需要對抗即時重播或合成語音，仍需 AASIST 類模型或第二因素驗證。
 
 通過聲紋後預設會在螢幕上方中央顯示「在」toast 約 2.2 秒；可用 `--ack popup` 改成中央彈窗、`--ack text` 只輸出終端文字，或 `--ack none` 關閉提示。
+
+KWS 模型選擇、chunk size／精度量測與帕雷托評估見 [`docs/kws-tuning-and-pareto-2026-12-06.md`](docs/kws-tuning-and-pareto-2026-12-06.md)。
 
 ---
 
@@ -252,7 +270,7 @@ pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
 |---|---|
 | 降低 VRAM | `--compute-type int8_float16` 或 `int8` |
 | 降低 ASR 延遲 | 降低 `--beam-size`（例如 3，準確率可能略降） |
-| 降低喚醒 CPU | KWS 使用 int8 chunk-8；`--kws-threads 1` |
+| 降低喚醒 CPU | `--kws-profile low-power`（chunk-16）；維持 `--kws-threads 1` |
 | 聲紋加速 | `--sv-threads` 依 CPU 核心數調整 |
 | 縮短首次喚醒延遲 | 通過聲紋後在背景預載 ASR，與指令錄音重疊 |
 | 避免 ASR 常駐 | 預設不在待機時載入 Breeze ASR 25 |
@@ -276,6 +294,9 @@ pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
 | `enroll USER` | 互動或由音檔註冊聲紋 |
 | `users` | 列出已註冊使用者 |
 | `users delete USER` | 刪除已註冊使用者 |
+| `keywords` | 列出、新增或刪除自訂喚醒詞 |
+| `keywords add TEXT` | 以中文文字新增喚醒詞 |
+| `keywords delete KEY` | 刪除自訂喚醒詞 |
 | `devices` | 列出音訊輸入裝置 |
 
 | 參數 | 適用子命令 | 預設值 | 說明 |
@@ -288,16 +309,24 @@ pixi run python -m breeze_stt wake --keyword ni_hao_xiaobu
 | `--hotwords` | `mic`、`file`、`wake` | — | Whisper hotwords |
 | `--asr-threads` | `mic`、`file`、`wake` | `4` | ASR CPU fallback threads |
 | `--kws-threads` | `wake` | `1` | KWS 推論 threads |
+| `--kws-profile` | `wake` | `balanced` | `balanced`（chunk-8）或 `low-power`（chunk-16） |
+| `--kws-chunk-size` | `wake` | 依 profile | 手動指定 8 或 16 |
+| `--kws-precision` | `wake` | `int8` | `int8` 或 `fp32` |
+| `--kws-score` | `wake` | `1.0` | 關鍵詞 boosting 分數 |
+| `--kws-threshold` | `wake` | `0.25` | 關鍵詞接受門檻 |
+| `--kws-max-active-paths` | `wake` | `4` | 關鍵詞 decoder beam width |
+| `--kws-trailing-blanks` | `wake` | `1` | 結尾 blank frame 數 |
+| `--challenge` | `wake` | `none` | `digits` 啟用隨機數字防重播 |
 | `--sv-threads` | `wake`、`enroll` | `1` | 聲紋推論 threads |
-| `--keyword` | `wake`、`enroll` | 沿用註冊詞／`hey_breeze` | `hey_breeze`、`ni_hao_xiaobu` 或 `xiao_jiang` |
+| `--keyword` | `wake`、`enroll` | 自動監聽所有註冊詞 | 指定時只監聽／註冊單一喚醒詞 key |
 | `--threshold` | `wake`、`enroll` | 每人註冊門檻 | 聲紋相似度門檻 |
 | `--margin` | `wake` | `0.1` | 第一名與第二名的分數差 |
 | `--silence` | `wake` | `0.8` | 指令結束的靜音秒數 |
 | `--max-command` | `wake` | `10` | 指令最長秒數 |
 | `--wait-command` | `wake` | `5` | 喚醒後等待指令開始的秒數 |
 | `--ack` | `wake` | `toast` | `toast`／`popup`／`beep`／`text`／`none` |
-| `--data-dir` | `wake`、`enroll`、`users` | `~/.breeze_stt` | 使用者聲紋資料目錄 |
-| `--models-dir` | `wake`、`enroll` | 自動 | KWS／聲紋模型目錄 |
+| `--data-dir` | `wake`、`enroll`、`users`、`keywords` | `~/.breeze_stt` | 使用者聲紋與自訂喚醒詞資料目錄 |
+| `--models-dir` | `wake`、`enroll`、`keywords` | 自動 | KWS／聲紋模型目錄 |
 | `--files` | `enroll` | — | 以現有音檔註冊（至少 2 個） |
 | `--count` | `enroll` | `3` | 互動註冊錄音次數 |
 
@@ -398,6 +427,7 @@ bash install_linux.sh
 | 套件 | 用途 |
 |---|---|
 | `faster-whisper >=1.1.0` | CTranslate2 推論引擎（含模型載入、特徵提取、解碼） |
+| `pypinyin >=0.55.0` | 將中文自訂喚醒詞轉成 KWS 音素 token |
 | `soundfile >=0.12.0` | 音檔讀取（支援 wav、flac、ogg、mp3 等格式） |
 | `sherpa-onnx >=2.0.3` | KWS 與多用戶聲紋（speaker embedding） |
 

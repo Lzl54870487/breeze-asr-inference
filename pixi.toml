@@ -7,6 +7,7 @@ platforms = ["win-64", "linux-64"]
 
 [tasks]
 run = "python -m breeze_stt mic"
+wake-low-power = "python -m breeze_stt wake --kws-profile low-power"
 list-devices = "python -m breeze_stt devices"
 test = "python -m unittest discover -s tests -v"
 install = "pip install -e ."
@@ -24,5 +25,6 @@ ffmpeg = ">=6.1"
 
 [pypi-dependencies]
 faster-whisper = ">=1.1.0"
+pypinyin = ">=0.55.0"
 soundfile = ">=0.12.0"
 sherpa-onnx = ">=2.0.3"

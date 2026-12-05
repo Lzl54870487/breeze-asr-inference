@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 from types import TracebackType
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 
@@ -44,12 +44,16 @@ try:
     from .enrollment import EnrollmentService
     from .voiceprint import SpeakerVerifier, UserStore
     from .wake_engine import (
+        CUSTOM_WAKE_WORDS_FILE,
         DEFAULT_DATA_DIR,
         DEFAULT_KEYWORD,
         DEFAULT_MODELS_DIR,
         WAKE_WORDS,
         ModelManager,
+        WakeWord,
         WakeWordEngine,
+        WakeWordStore,
+        load_wake_words,
     )
     from .wake_session import WakeSession
 except (ImportError, OSError) as exc:  # PortAudio 缺失時會是 OSError
@@ -91,25 +95,46 @@ def _models_dir(args: argparse.Namespace) -> Path:
     return Path(args.models_dir).expanduser() if args.models_dir else DEFAULT_MODELS_DIR
 
 
-def _resolve_keyword(args: argparse.Namespace, store: UserStore) -> str | None:
+def _resolve_keywords(
+    args: argparse.Namespace,
+    store: UserStore,
+    words: dict[str, WakeWord],
+) -> list[WakeWord] | None:
     if args.keyword:
-        return args.keyword
+        if args.keyword not in words:
+            print(f"找不到喚醒詞：{args.keyword}", file=sys.stderr)
+            return None
+        return [words[args.keyword]]
 
-    keywords = {record.get("keyword") for record in store.users.values() if record.get("keyword")}
-    if len(keywords) == 1:
-        return next(iter(keywords))
-    if len(keywords) > 1:
+    keys = sorted(
+        {record.get("keyword") for record in store.users.values() if record.get("keyword")}
+    )
+    if not keys:
+        return [words[DEFAULT_KEYWORD]]
+    missing = [key for key in keys if key not in words]
+    if missing:
         print(
-            "已註冊使用者使用了不同的喚醒詞，請以 --keyword 指定。",
+            f"找不到已註冊使用者使用的喚醒詞：{', '.join(missing)}",
             file=sys.stderr,
         )
         return None
-    return DEFAULT_KEYWORD
+    return [words[key] for key in keys]
+
+
+def _kws_settings(args: argparse.Namespace) -> tuple[int, str]:
+    profile = getattr(args, "kws_profile", "balanced")
+    chunk_size = getattr(args, "kws_chunk_size", None)
+    if chunk_size is None:
+        chunk_size = 16 if profile == "low-power" else 8
+    precision = getattr(args, "kws_precision", None) or "int8"
+    return chunk_size, precision
 
 
 def run_users(args: argparse.Namespace) -> int:
     """Print enrolled voiceprint users."""
-    store = UserStore(_data_dir(args) / "users.json")
+    data_dir = _data_dir(args)
+    store = UserStore(data_dir / "users.json")
+    words = load_wake_words(data_dir)
     if not store.users:
         print("尚未註冊任何使用者。")
         return 0
@@ -118,7 +143,8 @@ def run_users(args: argparse.Namespace) -> int:
     print(f"{'使用者':<20} {'聲紋數':>6} {'門檻':>6} {'喚醒詞':<18} 更新時間")
     for name in sorted(store.users):
         record = store.users[name]
-        keyword = record.get("keyword") or "-"
+        keyword_key = record.get("keyword") or "-"
+        keyword = words[keyword_key].display if keyword_key in words else keyword_key
         updated = (record.get("updated_at") or "")[:19].replace("T", " ")
         print(
             f"{name:<20} {len(record.get('embeddings', [])):>6}"
@@ -142,17 +168,23 @@ def run_delete_user(args: argparse.Namespace) -> int:
 
 def run_enroll(args: argparse.Namespace) -> int:
     """Enroll a user from the microphone or provided audio files."""
+    data_dir = _data_dir(args)
+    words = load_wake_words(data_dir)
+    keyword = args.keyword or DEFAULT_KEYWORD
+    if keyword not in words:
+        print(f"找不到喚醒詞：{keyword}", file=sys.stderr)
+        return 1
+
     speaker_model = ModelManager(_models_dir(args)).ensure_speaker()
     verifier = SpeakerVerifier(
         speaker_model,
         num_threads=args.sv_threads,
     )
-    keyword = args.keyword or DEFAULT_KEYWORD
     threshold = args.threshold if args.threshold is not None else 0.6
     service = EnrollmentService(
         verifier=verifier,
-        store=UserStore(_data_dir(args) / "users.json"),
-        wake_word=WAKE_WORDS[keyword],
+        store=UserStore(data_dir / "users.json"),
+        wake_word=words[keyword],
         count=args.enroll_count,
         threshold=threshold,
         device=args.device,
@@ -168,17 +200,25 @@ def run_wake(args: argparse.Namespace) -> int:
         print("尚未註冊任何使用者，請先執行 breeze-stt enroll USER。", file=sys.stderr)
         return 1
 
-    keyword = _resolve_keyword(args, store)
-    if keyword is None:
+    words = load_wake_words(data_dir)
+    wake_words = _resolve_keywords(args, store, words)
+    if wake_words is None:
         return 1
 
     models = ModelManager(_models_dir(args)).ensure_all()
+    chunk_size, precision = _kws_settings(args)
     session = WakeSession(
         engine=WakeWordEngine(
             model_paths=models,
             data_dir=data_dir,
-            keyword=keyword,
+            keywords=wake_words,
             num_threads=args.kws_threads,
+            chunk_size=chunk_size,
+            precision=precision,
+            max_active_paths=getattr(args, "kws_max_active_paths", 4),
+            keywords_score=getattr(args, "kws_score", 1.0),
+            keywords_threshold=getattr(args, "kws_threshold", 0.25),
+            num_trailing_blanks=getattr(args, "kws_trailing_blanks", 1),
         ),
         verifier=SpeakerVerifier(
             models.speaker_model,
@@ -192,7 +232,7 @@ def run_wake(args: argparse.Namespace) -> int:
             initial_prompt=args.initial_prompt,
             hotwords=args.hotwords,
         ),
-        wake_word=WAKE_WORDS[keyword],
+        wake_words=wake_words,
         device=args.device,
         threshold=args.threshold,
         margin=args.margin,
@@ -200,8 +240,60 @@ def run_wake(args: argparse.Namespace) -> int:
         max_command=args.max_command,
         wait_command=args.wait_command,
         ack=AckNotifier(args.ack),
+        challenge=cast(
+            Literal["none", "digits"],
+            getattr(args, "challenge", "none"),
+        ),
     )
     return session.run()
+
+
+def run_keywords(args: argparse.Namespace) -> int:
+    """List, add, or delete wake words."""
+    data_dir = _data_dir(args)
+    store = WakeWordStore(data_dir / CUSTOM_WAKE_WORDS_FILE)
+    action = getattr(args, "keyword_action", "list")
+
+    if action == "add":
+        display = getattr(args, "keyword_text", None)
+        if not display:
+            print("錯誤：keywords add 需要喚醒詞文字。", file=sys.stderr)
+            return 1
+        tokens_path = ModelManager(_models_dir(args)).ensure_kws() / "tokens.txt"
+        try:
+            word = store.add(
+                display,
+                tokens=getattr(args, "keyword_tokens", None),
+                key=getattr(args, "keyword_key", None),
+                tokens_path=tokens_path,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"錯誤：{exc}", file=sys.stderr)
+            return 1
+        print(f"已新增喚醒詞：{word.display}")
+        print(f"key：{word.key}")
+        print(f"tag：{word.tag}")
+        print(f"tokens：{word.tokens}")
+        return 0
+
+    if action == "delete":
+        key = getattr(args, "keyword_text", None)
+        if not key:
+            print("錯誤：keywords delete 需要喚醒詞 key。", file=sys.stderr)
+            return 1
+        if store.remove(key):
+            print(f"已刪除喚醒詞：{key}")
+            return 0
+        print(f"找不到可刪除的自訂喚醒詞：{key}", file=sys.stderr)
+        return 1
+
+    print("=== 喚醒詞 ===")
+    for key, word in sorted(store.all().items()):
+        kind = "內建" if key in WAKE_WORDS else "自訂"
+        print(f"{key:<28} {word.display:<18} {word.tag:<28} {kind}")
+    print()
+    print(f"資料檔：{store.path}")
+    return 0
 
 
 def _run_asr(audio: np.ndarray, args: argparse.Namespace) -> None:
@@ -312,7 +404,6 @@ def _build_legacy_parser() -> argparse.ArgumentParser:
     parser.add_argument("--delete-user", metavar="USER", default=None, help="刪除已註冊使用者")
     parser.add_argument(
         "--keyword",
-        choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
         default=None,
         help="喚醒詞（預設沿用註冊時的喚醒詞，否則 hey_breeze）",
     )
@@ -337,6 +428,16 @@ def _build_legacy_parser() -> argparse.ArgumentParser:
         "--data-dir", type=str, default=None, help="使用者資料目錄（預設 ~/.breeze_stt）"
     )
     parser.add_argument("--models-dir", type=str, default=None, help="模型目錄（預設 ./models）")
+    parser.set_defaults(
+        challenge="none",
+        kws_profile="balanced",
+        kws_chunk_size=None,
+        kws_precision=None,
+        kws_score=1.0,
+        kws_threshold=0.25,
+        kws_max_active_paths=4,
+        kws_trailing_blanks=1,
+    )
     return parser
 
 
@@ -477,9 +578,52 @@ def build_parser() -> argparse.ArgumentParser:
     wake.add_argument("--sv-threads", type=int, default=1, help="聲紋 threads")
     wake.add_argument(
         "--keyword",
-        choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
         default=None,
-        help="喚醒詞；預設沿用註冊詞",
+        help="只監聽指定喚醒詞；預設同時監聽所有註冊使用者的喚醒詞",
+    )
+    wake.add_argument(
+        "--challenge",
+        choices=["none", "digits"],
+        default="none",
+        help="防重播驗證：digits 會在喚醒後要求隨機數字",
+    )
+    wake.add_argument(
+        "--kws-profile",
+        choices=["balanced", "low-power"],
+        default="balanced",
+        help="KWS 設定檔；low-power 使用 chunk-16",
+    )
+    wake.add_argument(
+        "--kws-chunk-size",
+        type=int,
+        choices=[8, 16],
+        default=None,
+        help="覆寫 KWS chunk size",
+    )
+    wake.add_argument(
+        "--kws-precision",
+        choices=["int8", "fp32"],
+        default=None,
+        help="覆寫 KWS encoder/joiner 精度",
+    )
+    wake.add_argument("--kws-score", type=float, default=1.0, help="KWS keyword score")
+    wake.add_argument(
+        "--kws-threshold",
+        type=float,
+        default=0.25,
+        help="KWS keyword threshold",
+    )
+    wake.add_argument(
+        "--kws-max-active-paths",
+        type=int,
+        default=4,
+        help="KWS decoder beam width",
+    )
+    wake.add_argument(
+        "--kws-trailing-blanks",
+        type=int,
+        default=1,
+        help="KWS trailing blank frames",
     )
     wake.add_argument("--threshold", type=float, default=None, help="聲紋門檻")
     wake.add_argument("--margin", type=float, default=0.1, help="第一名／第二名分數差")
@@ -500,7 +644,6 @@ def build_parser() -> argparse.ArgumentParser:
     enroll.add_argument("--threshold", type=float, default=None, help="聲紋門檻")
     enroll.add_argument(
         "--keyword",
-        choices=["hey_breeze", "ni_hao_xiaobu", "xiao_jiang"],
         default=None,
         help="喚醒詞",
     )
@@ -512,6 +655,20 @@ def build_parser() -> argparse.ArgumentParser:
     users.add_argument("action", nargs="?", choices=["list", "delete"], default="list")
     users.add_argument("user", nargs="?", help="要刪除的使用者")
     users.add_argument("--data-dir", type=str, default=None, help="使用者資料目錄")
+
+    keywords = subparsers.add_parser("keywords", help="列出、新增或刪除喚醒詞")
+    keywords.add_argument(
+        "keyword_action",
+        metavar="ACTION",
+        nargs="?",
+        choices=["list", "add", "delete"],
+        default="list",
+        help="list（預設）、add 或 delete",
+    )
+    keywords.add_argument("keyword_text", nargs="?", help="喚醒詞文字或要刪除的 key")
+    keywords.add_argument("--tokens", dest="keyword_tokens", help="手動指定 KWS token")
+    keywords.add_argument("--key", dest="keyword_key", help="自訂喚醒詞 key")
+    _add_paths(keywords)
 
     subparsers.add_parser("devices", help="列出音訊輸入裝置")
     return parser
@@ -542,12 +699,22 @@ def _validate_wake(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("時間參數必須大於 0")
     if args.kws_threads < 1 or args.sv_threads < 1:
         parser.error("threads 必須大於 0")
+    if args.kws_score <= 0:
+        parser.error("--kws-score 必須大於 0")
+    if not 0.0 <= args.kws_threshold <= 1.0:
+        parser.error("--kws-threshold 必須在 0 到 1 之間")
+    if args.kws_max_active_paths < 1:
+        parser.error("--kws-max-active-paths 必須大於 0")
+    if args.kws_trailing_blanks < 0:
+        parser.error("--kws-trailing-blanks 不能小於 0")
 
 
 def _dispatch_v4(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     command = args.command or "mic"
     if command == "devices":
         return 0 if list_devices() > 0 else 1
+    if command == "keywords":
+        return run_keywords(args)
     if command == "users":
         if args.action == "delete":
             if not args.user:

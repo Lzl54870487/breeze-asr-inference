@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import secrets
 import sys
 import threading
 from collections import deque
+from collections.abc import Sequence
+from typing import Any, Literal
 
 import numpy as np
 
@@ -13,6 +16,34 @@ from .asr import AsrEngine
 from .audio import TARGET_SR, AudioStreamError, CommandRecorder, open_input_stream
 from .voiceprint import SpeakerVerifier, UserStore
 from .wake_engine import WakeWord, WakeWordEngine
+
+_DIGIT_MAP = {
+    "零": "0",
+    "〇": "0",
+    "○": "0",
+    "洞": "0",
+    "一": "1",
+    "壹": "1",
+    "二": "2",
+    "貳": "2",
+    "两": "2",
+    "兩": "2",
+    "三": "3",
+    "參": "3",
+    "四": "4",
+    "五": "5",
+    "六": "6",
+    "七": "7",
+    "八": "8",
+    "九": "9",
+}
+
+
+def normalize_digits(text: str) -> str:
+    """Extract Arabic and Chinese digits from ASR text."""
+    return "".join(
+        _DIGIT_MAP.get(char, char) for char in text if char.isdigit() or char in _DIGIT_MAP
+    )
 
 
 class WakeSession:
@@ -25,7 +56,8 @@ class WakeSession:
         verifier: SpeakerVerifier,
         store: UserStore,
         asr: AsrEngine,
-        wake_word: WakeWord,
+        wake_word: WakeWord | None = None,
+        wake_words: Sequence[WakeWord] | None = None,
         device: int | None = None,
         threshold: float | None = None,
         margin: float = 0.1,
@@ -34,6 +66,7 @@ class WakeSession:
         wait_command: float = 5.0,
         ack: AckNotifier | None = None,
         sample_rate: int = TARGET_SR,
+        challenge: Literal["none", "digits"] = "none",
     ) -> None:
         """Configure an always-on wake session.
 
@@ -42,7 +75,8 @@ class WakeSession:
             verifier: Speaker embedding extractor.
             store: Enrolled users and thresholds.
             asr: Lazy ASR engine.
-            wake_word: Wake word metadata.
+            wake_word: Single wake word metadata (backward compatible).
+            wake_words: Multiple wake words to accept simultaneously.
             device: Optional input device index.
             threshold: Optional global threshold override.
             margin: Minimum best-vs-second score gap.
@@ -51,16 +85,26 @@ class WakeSession:
             wait_command: Maximum wait for the command to start.
             ack: Wake acknowledgement notifier.
             sample_rate: Input sample rate in Hz.
+            challenge: Optional replay mitigation mode.
         """
+        selected = list(wake_words or ([wake_word] if wake_word else []))
+        if not selected:
+            raise ValueError("至少需要一個喚醒詞")
+        if challenge not in {"none", "digits"}:
+            raise ValueError(f"不支援的防重播模式：{challenge}")
+
         self.engine = engine
         self.verifier = verifier
         self.store = store
         self.asr = asr
-        self.wake_word = wake_word
+        self.wake_words = tuple(selected)
+        self.wake_word = selected[0]
+        self._word_by_tag = {word.tag: word for word in self.wake_words}
         self.device = device
         self.threshold = threshold
         self.margin = margin
         self.sample_rate = sample_rate
+        self.challenge = challenge
         self.ack = ack or AckNotifier("text")
         self.recorder = CommandRecorder(
             silence=silence,
@@ -83,7 +127,7 @@ class WakeSession:
         block = max(1, int(0.1 * self.sample_rate))
         ring: deque[np.ndarray] = deque(maxlen=20)  # 2 seconds
         print("===== 喚醒詞模式 =====")
-        print(f"喚醒詞：{self.wake_word.display}")
+        print(f"喚醒詞：{', '.join(word.display for word in self.wake_words)}")
         print(f"已註冊使用者：{', '.join(sorted(self.store.users))}")
         print("持續監聽中，按 Ctrl+C 結束。\n")
 
@@ -101,7 +145,9 @@ class WakeSession:
                     if not hit:
                         continue
 
-                    print(f"\n偵測到喚醒詞：{hit}", flush=True)
+                    word = self._word_by_tag.get(hit)
+                    display = word.display if word else hit
+                    print(f"\n偵測到喚醒詞：{display}（{hit}）", flush=True)
                     pre_audio = np.concatenate(list(ring))
                     verify_audio = pre_audio[-int(1.5 * self.sample_rate) :]
                     if verify_audio.size < int(0.5 * self.sample_rate):
@@ -145,6 +191,9 @@ class WakeSession:
                     if self.ack.mode != "text":
                         self.ack.notify("在")
                     self._start_asr_preload()
+                    if self.challenge == "digits" and not self._run_challenge(stream):
+                        self._reset(ring)
+                        continue
                     asr_prefix = pre_audio[-int(0.5 * self.sample_rate) :]
                     audio, spoke = self.recorder.record(
                         stream,
@@ -174,6 +223,43 @@ class WakeSession:
             )
             return 1
         return 0
+
+    def _run_challenge(self, stream: Any) -> bool:
+        code = "".join(secrets.choice("0123456789") for _ in range(4))
+        print(
+            f"防重播驗證：請依序說出 {' '.join(code)}",
+            flush=True,
+        )
+        recorder = CommandRecorder(
+            silence=0.6,
+            max_seconds=5.0,
+            wait_seconds=5.0,
+        )
+        audio, spoke = recorder.record(
+            stream,
+            np.zeros(0, dtype=np.float32),
+            self.sample_rate,
+        )
+        if not spoke:
+            print("防重播驗證失敗：沒有收到數字。", file=sys.stderr)
+            return False
+
+        try:
+            self._wait_for_asr_preload()
+            text = self.asr.transcribe(audio)
+        except Exception as exc:
+            print(f"防重播驗證失敗：{exc}", file=sys.stderr)
+            return False
+
+        digits = normalize_digits(text)
+        if code not in digits:
+            print(
+                f"防重播驗證失敗（辨識：{text}）",
+                file=sys.stderr,
+            )
+            return False
+        print("防重播驗證通過，請說指令。", flush=True)
+        return True
 
     def _start_asr_preload(self) -> None:
         if self.asr.loaded:

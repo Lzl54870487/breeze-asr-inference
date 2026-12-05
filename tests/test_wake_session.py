@@ -8,7 +8,7 @@ import numpy as np
 from breeze_stt.ack import AckNotifier
 from breeze_stt.audio import AudioStreamError
 from breeze_stt.wake_engine import WAKE_WORDS
-from breeze_stt.wake_session import WakeSession
+from breeze_stt.wake_session import WakeSession, normalize_digits
 
 
 class FakeStream:
@@ -91,8 +91,32 @@ class PreloadAsr(FakeAsr):
         self.loaded = True
 
 
+class ChallengeAsr(FakeAsr):
+    loaded = False
+
+    def __init__(self):
+        super().__init__()
+        self.responses = ["一二三四", "測試"]
+
+    def load(self):
+        self.loaded = True
+
+    def transcribe(self, audio):
+        text = self.responses.pop(0)
+        self.texts.append(text)
+        return text
+
+
 class WakeSessionTest(unittest.TestCase):
-    def _run_session(self, store, chunks, asr=None, stream_check=None):
+    def _run_session(
+        self,
+        store,
+        chunks,
+        asr=None,
+        stream_check=None,
+        challenge="none",
+        wake_words=None,
+    ):
         @contextmanager
         def fake_open_input_stream(**_kwargs):
             yield FakeStream(chunks, stream_check)
@@ -104,12 +128,14 @@ class WakeSessionTest(unittest.TestCase):
             verifier=FakeVerifier(),
             store=store,
             asr=asr,
-            wake_word=WAKE_WORDS["xiao_jiang"],
+            wake_word=None if wake_words else WAKE_WORDS["xiao_jiang"],
+            wake_words=wake_words,
             ack=AckNotifier("none"),
             threshold=0.55,
             silence=0.5,
             max_command=1.0,
             wait_command=1.0,
+            challenge=challenge,
         )
         with patch("breeze_stt.wake_session.open_input_stream", fake_open_input_stream):
             with self.assertRaises(KeyboardInterrupt):
@@ -131,6 +157,20 @@ class WakeSessionTest(unittest.TestCase):
         _engine, asr = self._run_session(FakeStore(identified=False), chunks)
         self.assertEqual(asr.texts, [])
 
+    def test_accepts_multiple_wake_words(self):
+        chunks = [np.zeros(1600, dtype=np.float32) for _ in range(10)] + [
+            np.full(1600, 0.1, dtype=np.float32) for _ in range(25)
+        ]
+        _engine, asr = self._run_session(
+            FakeStore(),
+            chunks,
+            wake_words=[
+                WAKE_WORDS["xiao_jiang"],
+                WAKE_WORDS["ni_hao_xiaobu"],
+            ],
+        )
+        self.assertEqual(asr.texts, ["測試"])
+
     def test_asr_preload_starts_before_command_recording(self):
         chunks = [np.zeros(1600, dtype=np.float32) for _ in range(10)] + [
             np.full(1600, 0.1, dtype=np.float32) for _ in range(25)
@@ -149,6 +189,25 @@ class WakeSessionTest(unittest.TestCase):
         )
         self.assertEqual(asr.load_calls, 1)
         self.assertEqual(asr.texts, ["測試"])
+
+    def test_normalize_digits(self):
+        self.assertEqual(normalize_digits("一 二 3 四"), "1234")
+        self.assertEqual(normalize_digits("號碼是 1 2 3 4"), "1234")
+
+    def test_challenge_flow(self):
+        zero = np.zeros(1600, dtype=np.float32)
+        speech = np.full(1600, 0.1, dtype=np.float32)
+        chunks = [zero] * 10 + [speech] * 10 + [zero] * 7
+        chunks += [speech] * 10 + [zero] * 7
+        asr = ChallengeAsr()
+        with patch("breeze_stt.wake_session.secrets.choice", side_effect=list("1234")):
+            _engine, _asr = self._run_session(
+                FakeStore(),
+                chunks,
+                asr=asr,
+                challenge="digits",
+            )
+        self.assertEqual(asr.texts, ["一二三四", "測試"])
 
     def test_audio_stream_error_returns_error(self):
         with patch(

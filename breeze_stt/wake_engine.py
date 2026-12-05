@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
 import sys
 import tarfile
 import urllib.request
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +44,8 @@ DEFAULT_MODELS_DIR = _default_models_dir()
 DEFAULT_DATA_DIR = Path(
     os.environ.get("BREEZE_STT_DATA_DIR", Path.home() / ".breeze_stt")
 ).expanduser()
+CUSTOM_WAKE_WORDS_FILE = "wake_words.json"
+WAKE_WORDS_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -80,6 +86,221 @@ WAKE_WORDS: dict[str, WakeWord] = {
     ),
 }
 DEFAULT_KEYWORD = "hey_breeze"
+
+
+def tokenize_wake_word(text: str) -> str:
+    """Convert Chinese text to the pinyin-like tokens used by the KWS model.
+
+    Args:
+        text: Chinese wake phrase, such as ``小愛小愛``.
+
+    Returns:
+        Space-separated initials and tone-marked finals.
+
+    Raises:
+        RuntimeError: If pypinyin is unavailable.
+        ValueError: If the text does not contain usable syllables.
+    """
+    try:
+        from pypinyin import Style, lazy_pinyin
+    except ImportError as exc:
+        raise RuntimeError("缺少 pypinyin，請先執行 `pixi install`。") from exc
+
+    normalized = "".join(text.split())
+    initials = lazy_pinyin(normalized, style=Style.INITIALS, strict=False)
+    finals = lazy_pinyin(normalized, style=Style.FINALS_TONE, strict=False)
+    tokens: list[str] = []
+    for initial, final in zip(initials, finals, strict=True):
+        if initial:
+            tokens.append(initial)
+        if final:
+            tokens.append(final)
+    if not tokens:
+        raise ValueError("無法從喚醒詞文字產生音素")
+    return " ".join(tokens)
+
+
+def validate_wake_tokens(tokens: str, tokens_path: Path) -> None:
+    """Reject tokens that are not present in the KWS model vocabulary.
+
+    Args:
+        tokens: Space-separated KWS tokens.
+        tokens_path: Path to the model's ``tokens.txt``.
+
+    Raises:
+        FileNotFoundError: If ``tokens_path`` does not exist.
+        ValueError: If any token is outside the model vocabulary.
+    """
+    if not tokens_path.is_file():
+        raise FileNotFoundError(f"找不到 KWS token 表：{tokens_path}")
+    allowed = {
+        line.split()[0]
+        for line in tokens_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    unknown = sorted({token for token in tokens.split() if token not in allowed})
+    if unknown:
+        raise ValueError(f"KWS 模型不支援這些 token：{', '.join(unknown)}")
+
+
+def _slugify_wake_word(text: str) -> str:
+    try:
+        from pypinyin import Style, lazy_pinyin
+    except ImportError as exc:
+        raise RuntimeError("缺少 pypinyin，請先執行 `pixi install`。") from exc
+
+    syllables = lazy_pinyin(text, style=Style.NORMAL, strict=False)
+    slug = "_".join(syllables).lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", slug).strip("_")
+    if slug:
+        return slug
+    return "custom_" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+
+
+def _normalize_wake_key(key: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "_", key.strip().lower()).strip("_")
+    if not normalized:
+        raise ValueError("喚醒詞 key 不能為空")
+    return normalized
+
+
+class WakeWordStore:
+    """Persist user-defined wake words alongside the built-in phrases."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        """Load a custom wake-word store from disk.
+
+        Args:
+            path: Optional JSON path; defaults to ``~/.breeze_stt/wake_words.json``.
+        """
+        self.path = Path(path) if path else DEFAULT_DATA_DIR / CUSTOM_WAKE_WORDS_FILE
+        self._words: dict[str, WakeWord] = {}
+        self._load()
+
+    @property
+    def words(self) -> dict[str, WakeWord]:
+        """Return only custom wake words."""
+        return dict(self._words)
+
+    def all(self) -> dict[str, WakeWord]:
+        """Return built-in and custom wake words together."""
+        return {**WAKE_WORDS, **self._words}
+
+    def add(
+        self,
+        display: str,
+        *,
+        tokens: str | None = None,
+        key: str | None = None,
+        tokens_path: Path | None = None,
+    ) -> WakeWord:
+        """Add a custom wake word and persist it.
+
+        Args:
+            display: Human-readable wake phrase.
+            tokens: Optional manually supplied KWS tokens.
+            key: Optional stable key; otherwise derived from pinyin.
+            tokens_path: Optional model token list used for validation.
+
+        Returns:
+            The newly created wake word.
+
+        Raises:
+            ValueError: If the phrase, key, or tokens are invalid.
+        """
+        display = display.strip()
+        if not display:
+            raise ValueError("喚醒詞文字不能為空")
+
+        if key is not None:
+            word_key = _normalize_wake_key(key)
+            if word_key in WAKE_WORDS or word_key in self._words:
+                raise ValueError(f"喚醒詞 key 已存在：{word_key}")
+        else:
+            word_key = _slugify_wake_word(display)
+            if word_key in WAKE_WORDS:
+                raise ValueError(f"喚醒詞 key 與內建詞衝突：{word_key}；可用 --key 指定其他 key")
+            if word_key in self._words:
+                if self._words[word_key].display == display:
+                    raise ValueError(f"喚醒詞已存在：{display}")
+                word_key = f"{word_key}_{hashlib.sha1(display.encode('utf-8')).hexdigest()[:6]}"
+                if word_key in self._words:
+                    raise ValueError(f"喚醒詞已存在：{display}")
+
+        token_text = " ".join((tokens or tokenize_wake_word(display)).split())
+        if not token_text:
+            raise ValueError("喚醒詞 token 不能為空")
+        if tokens_path is not None:
+            validate_wake_tokens(token_text, tokens_path)
+
+        word = WakeWord(
+            key=word_key,
+            tokens=token_text,
+            tag=f"CUSTOM_{word_key.upper()}",
+            display=display,
+        )
+        self._words[word_key] = word
+        self._save()
+        return word
+
+    def remove(self, key: str) -> bool:
+        """Remove a custom wake word, returning whether it existed."""
+        if key in WAKE_WORDS or key not in self._words:
+            return False
+        del self._words[key]
+        self._save()
+        return True
+
+    def _load(self) -> None:
+        if not self.path.is_file():
+            return
+        with self.path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if (
+            not isinstance(data, dict)
+            or data.get("version") != WAKE_WORDS_SCHEMA_VERSION
+            or not isinstance(data.get("words"), dict)
+        ):
+            raise ValueError(f"喚醒詞資料格式錯誤：{self.path}")
+
+        words: dict[str, WakeWord] = {}
+        for key, raw in data["words"].items():
+            if not isinstance(key, str) or not isinstance(raw, dict):
+                raise ValueError(f"喚醒詞資料格式錯誤：{self.path}")
+            if key in WAKE_WORDS:
+                raise ValueError(f"自訂喚醒詞不可覆蓋內建詞：{key}")
+            tokens = raw.get("tokens")
+            tag = raw.get("tag")
+            display = raw.get("display")
+            if (
+                not isinstance(tokens, str)
+                or not tokens
+                or not isinstance(tag, str)
+                or not tag
+                or not isinstance(display, str)
+                or not display
+            ):
+                raise ValueError(f"喚醒詞資料格式錯誤：{self.path}")
+            words[key] = WakeWord(key=key, tokens=tokens, tag=tag, display=display)
+        self._words = words
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        payload = {
+            "version": WAKE_WORDS_SCHEMA_VERSION,
+            "words": {key: asdict(word) for key, word in self._words.items()},
+        }
+        with temporary.open("w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temporary, self.path)
+
+
+def load_wake_words(data_dir: Path | None = None) -> dict[str, WakeWord]:
+    """Load built-in and custom wake words for a data directory."""
+    root = Path(data_dir) if data_dir else DEFAULT_DATA_DIR
+    return WakeWordStore(root / CUSTOM_WAKE_WORDS_FILE).all()
 
 
 @dataclass(frozen=True)
@@ -221,12 +442,15 @@ def ensure_models(models_dir: Path | None = None) -> ModelPaths:
     return ModelManager(models_dir).ensure_all()
 
 
-def write_keyword_file(data_dir: Path, keyword: str) -> Path:
-    """Write the selected wake word to ``data_dir/keywords.txt``.
+def write_keyword_file(
+    data_dir: Path,
+    keywords: str | WakeWord | Sequence[WakeWord],
+) -> Path:
+    """Write one or more wake words to ``data_dir/keywords.txt``.
 
     Args:
         data_dir: Directory for generated runtime files.
-        keyword: Key from :data:`WAKE_WORDS`.
+        keywords: Key from :data:`WAKE_WORDS`, a wake word, or several wake words.
 
     Returns:
         Path to the generated keyword file.
@@ -234,14 +458,37 @@ def write_keyword_file(data_dir: Path, keyword: str) -> Path:
     Raises:
         ValueError: If ``keyword`` is unknown.
     """
-    if keyword not in WAKE_WORDS:
-        raise ValueError(f"不支援的喚醒詞：{keyword}")
+    if isinstance(keywords, str):
+        if keywords not in WAKE_WORDS:
+            raise ValueError(f"不支援的喚醒詞：{keywords}")
+        selected = [WAKE_WORDS[keywords]]
+    elif isinstance(keywords, WakeWord):
+        selected = [keywords]
+    else:
+        selected = list(keywords)
+    if not selected:
+        raise ValueError("至少需要一個喚醒詞")
 
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     path = data_dir / "keywords.txt"
-    word = WAKE_WORDS[keyword]
-    path.write_text(f"{word.tokens} @{word.tag}\n", encoding="utf-8")
+    path.write_text(
+        "".join(f"{word.tokens} @{word.tag}\n" for word in selected),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _kws_model_path(
+    kws_dir: Path,
+    component: str,
+    chunk_size: int,
+    precision: str,
+) -> Path:
+    suffix = ".int8.onnx" if precision == "int8" and component != "decoder" else ".onnx"
+    path = kws_dir / (f"{component}-epoch-13-avg-2-chunk-{chunk_size}-left-64{suffix}")
+    if not path.is_file():
+        raise FileNotFoundError(f"找不到 KWS {component} 模型：{path}")
     return path
 
 
@@ -254,8 +501,16 @@ class WakeWordEngine:
         model_paths: ModelPaths | None = None,
         models_dir: Path | None = None,
         data_dir: Path | None = None,
-        keyword: str = DEFAULT_KEYWORD,
+        keyword: str | None = None,
+        keywords: Sequence[WakeWord] | None = None,
+        words: Mapping[str, WakeWord] | None = None,
         num_threads: int = 1,
+        chunk_size: int = 8,
+        precision: str = "int8",
+        max_active_paths: int = 4,
+        keywords_score: float = 1.0,
+        keywords_threshold: float = 0.25,
+        num_trailing_blanks: int = 1,
     ) -> None:
         """Create a streaming keyword spotter.
 
@@ -263,35 +518,79 @@ class WakeWordEngine:
             model_paths: Optional resolved model paths.
             models_dir: Optional model directory if ``model_paths`` is omitted.
             data_dir: Directory for the generated keyword file.
-            keyword: Wake word key.
+            keyword: Single wake word key.
+            keywords: Optional explicit wake words to listen for simultaneously.
+            words: Optional built-in/custom wake-word mapping.
             num_threads: KWS inference threads.
+            chunk_size: KWS chunk size, either 8 or 16.
+            precision: ``int8`` or ``fp32`` encoder/joiner precision.
+            max_active_paths: Beam width used by the keyword decoder.
+            keywords_score: Keyword boosting score.
+            keywords_threshold: Keyword acceptance threshold.
+            num_trailing_blanks: Trailing blank frames before accepting a keyword.
 
         Raises:
             RuntimeError: If sherpa-onnx is unavailable.
-            ValueError: If the keyword or thread count is invalid.
+            ValueError: If a keyword or decoder parameter is invalid.
+            FileNotFoundError: If a selected model variant is missing.
         """
         try:
             import sherpa_onnx
         except ImportError as exc:
             raise RuntimeError("缺少 sherpa-onnx，請先執行 `pixi install`。") from exc
 
-        if keyword not in WAKE_WORDS:
-            raise ValueError(f"不支援的喚醒詞：{keyword}")
         if num_threads < 1:
             raise ValueError("num_threads 必須大於 0")
+        if chunk_size not in {8, 16}:
+            raise ValueError("chunk_size 必須是 8 或 16")
+        if precision not in {"int8", "fp32"}:
+            raise ValueError("precision 必須是 int8 或 fp32")
+        if max_active_paths < 1:
+            raise ValueError("max_active_paths 必須大於 0")
+        if keywords_score <= 0:
+            raise ValueError("keywords_score 必須大於 0")
+        if not 0.0 <= keywords_threshold <= 1.0:
+            raise ValueError("keywords_threshold 必須在 0 到 1 之間")
+        if num_trailing_blanks < 0:
+            raise ValueError("num_trailing_blanks 不能小於 0")
 
         paths = model_paths or ensure_models(models_dir)
-        self.keyword = keyword
+        word_map = words or WAKE_WORDS
+        if keywords is not None:
+            selected = list(keywords)
+        elif keyword is not None:
+            if keyword not in word_map:
+                raise ValueError(f"不支援的喚醒詞：{keyword}")
+            selected = [word_map[keyword]]
+        else:
+            selected = [word_map[DEFAULT_KEYWORD]]
+        if not selected:
+            raise ValueError("至少需要一個喚醒詞")
+
+        for word in selected:
+            validate_wake_tokens(word.tokens, paths.kws_dir / "tokens.txt")
+
+        self.keywords = tuple(selected)
+        self.keyword = (
+            selected[0].key if len(selected) == 1 else ",".join(word.key for word in selected)
+        )
         self.data_dir = Path(data_dir) if data_dir else DEFAULT_DATA_DIR
-        keywords_file = write_keyword_file(self.data_dir, keyword)
+        keywords_file = write_keyword_file(self.data_dir, selected)
+        encoder = _kws_model_path(paths.kws_dir, "encoder", chunk_size, precision)
+        decoder = _kws_model_path(paths.kws_dir, "decoder", chunk_size, precision)
+        joiner = _kws_model_path(paths.kws_dir, "joiner", chunk_size, precision)
 
         self._spotter: Any = sherpa_onnx.KeywordSpotter(
             tokens=str(paths.kws_dir / "tokens.txt"),
-            encoder=str(paths.kws_dir / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
-            decoder=str(paths.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"),
-            joiner=str(paths.kws_dir / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
+            encoder=str(encoder),
+            decoder=str(decoder),
+            joiner=str(joiner),
             num_threads=num_threads,
             keywords_file=str(keywords_file),
+            max_active_paths=max_active_paths,
+            keywords_score=keywords_score,
+            keywords_threshold=keywords_threshold,
+            num_trailing_blanks=num_trailing_blanks,
             provider="cpu",
         )
         self._stream: Any = None

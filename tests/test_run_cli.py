@@ -48,6 +48,45 @@ class RunCliTest(unittest.TestCase):
         self.assertIsNone(args.duration)
         self.assertEqual(args.compute_type, "float16")
 
+    def test_wake_kws_options(self):
+        args = build_parser().parse_args(
+            [
+                "wake",
+                "--kws-profile",
+                "low-power",
+                "--kws-chunk-size",
+                "16",
+                "--kws-score",
+                "1.2",
+                "--kws-threshold",
+                "0.3",
+                "--challenge",
+                "digits",
+            ]
+        )
+        self.assertEqual(args.kws_profile, "low-power")
+        self.assertEqual(args.kws_chunk_size, 16)
+        self.assertAlmostEqual(args.kws_score, 1.2)
+        self.assertAlmostEqual(args.kws_threshold, 0.3)
+        self.assertEqual(args.challenge, "digits")
+
+    def test_keywords_add_parser(self):
+        args = build_parser().parse_args(
+            [
+                "keywords",
+                "add",
+                "小愛小愛",
+                "--tokens",
+                "x iǎo ài x iǎo ài",
+                "--key",
+                "xiao_ai_xiao_ai",
+            ]
+        )
+        self.assertEqual(args.keyword_action, "add")
+        self.assertEqual(args.keyword_text, "小愛小愛")
+        self.assertEqual(args.keyword_tokens, "x iǎo ài x iǎo ài")
+        self.assertEqual(args.keyword_key, "xiao_ai_xiao_ai")
+
 
 if __name__ == "__main__":
     unittest.main()
