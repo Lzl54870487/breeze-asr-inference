@@ -15,7 +15,7 @@ class AckNotifier:
         self,
         mode: str = "toast",
         text: str = "在",
-        duration_ms: int = 1400,
+        duration_ms: int = 2200,
     ) -> None:
         if mode not in self.MODES:
             raise ValueError(f"不支援的 acknowledgement 模式：{mode}")
@@ -49,27 +49,30 @@ class AckNotifier:
             self._thread.start()
 
     def _toast(self, message: str) -> None:
-        """Small top-right text toast without a title bar."""
+        """Small top-center text toast without a title bar."""
         try:
             import tkinter as tk
 
             root = tk.Tk()
             root.overrideredirect(True)
             root.attributes("-topmost", True)
-            root.attributes("-alpha", 0.92)
-            root.configure(bg="#202020")
-            width, height = 140, 64
-            x = max(0, root.winfo_screenwidth() - width - 24)
-            y = 24
+            root.configure(bg="#1b5e20")
+            width, height = 240, 100
+            x = max(0, (root.winfo_screenwidth() - width) // 2)
+            y = 80
             root.geometry(f"{width}x{height}+{x}+{y}")
             label = tk.Label(
                 root,
                 text=message,
-                font=("Microsoft JhengHei", 24, "bold"),
+                font=("Microsoft JhengHei", 32, "bold"),
                 fg="#ffffff",
-                bg="#202020",
+                bg="#1b5e20",
+                highlightthickness=3,
+                highlightbackground="#ffffff",
             )
             label.pack(expand=True, fill="both")
+            root.lift()
+            root.after(50, root.lift)
             root.after(self.duration_ms, root.destroy)
             root.mainloop()
         except Exception as exc:

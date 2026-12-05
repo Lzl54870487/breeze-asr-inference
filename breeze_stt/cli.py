@@ -290,7 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="喚醒後等待指令開始的秒數（預設 5）")
     parser.add_argument("--ack", choices=["toast", "popup", "beep", "text", "none"],
                         default="toast",
-                        help="喚醒回應方式（預設 toast，右上角顯示「在」）")
+                        help="喚醒回應方式（預設 toast，上方中央顯示「在」）")
     parser.add_argument("--data-dir", type=str, default=None,
                         help="使用者資料目錄（預設 ~/.breeze_stt）")
     parser.add_argument("--models-dir", type=str, default=None,
