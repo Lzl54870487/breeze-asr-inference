@@ -432,7 +432,7 @@ bash install_linux.sh
 
 ### 終端機編碼處理
 
-Windows 終端機預設使用 cp950 編碼，部分音訊裝置名稱含特殊字元（如 `®`）會導致 `UnicodeEncodeError`；Linux 在 POSIX locale 下也有相同風險。`run.py` 啟動時會將 stdout／stderr 重新設定為 UTF-8（無法轉換的字元以替換方式輸出）：
+Windows 終端機預設使用 cp950 編碼，部分音訊裝置名稱含特殊字元（如 `®`）會導致 `UnicodeEncodeError`；Linux 在 POSIX locale 下也有相同風險。CLI 啟動時會將 stdout／stderr 重新設定為 UTF-8（無法轉換的字元以替換方式輸出）：
 
 ```python
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")

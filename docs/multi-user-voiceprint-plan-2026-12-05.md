@@ -50,11 +50,11 @@
 ### v1 已實作
 
 ```bash
-pixi run python run.py --users
-pixi run python run.py --enroll alice
-pixi run python run.py --wake
-pixi run python run.py --keyword ni_hao_xiaobu --wake
-pixi run python run.py --keyword xiao_jiang --wake
+breeze-stt --users
+breeze-stt --enroll alice
+breeze-stt --wake
+breeze-stt --keyword ni_hao_xiaobu --wake
+breeze-stt --keyword xiao_jiang --wake
 ```
 
 實作檔案：

@@ -732,16 +732,18 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
 
 ---
 
-## 附錄 B：與目前 `run.py` 的整合草案
+## 附錄 B：目前 package 整合狀態
 
-目前 `run.py` 已有：
+目前已實作為可安裝的 `breeze_stt` package：
 
-- `record_audio()`：固定秒數錄音
-- `record_audio_interactive()`：按鍵錄音
-- `load_audio()`：音檔讀取
-- `load_model()` / `transcribe()`：Breeze ASR 25（faster-whisper）
+- `breeze_stt.audio`：錄音、重採樣、ffmpeg 解碼、CommandRecorder
+- `breeze_stt.asr`：Breeze ASR 25（faster-whisper）
+- `breeze_stt.wake_engine`：sherpa-onnx KWS 與模型管理
+- `breeze_stt.wake_session`：always-on 喚醒 → 聲紋 → ASR
+- `breeze_stt.voiceprint`：多用戶聲紋
+- `breeze_stt.cli`：`--wake`、`--enroll`、`--users`、`--file`
 
-未來可新增：
+流程：
 
 ```text
 --wake
@@ -754,13 +756,13 @@ Jetson Orin Nano 4GB 建議用 `int8_float16`，並考慮喚醒後才載入 Bree
   └─ 回到監聽
 ```
 
-建議的程式結構：
+實際程式結構：
 
 ```text
-wake_word.py       # KWS 串流、ring buffer、trigger
-run.py             # CLI 入口，支援 --wake
-asr.py             # Breeze ASR 25（faster-whisper）封裝（可選）
-config.yaml        # 模型路徑、關鍵詞、threshold、VAD 參數
+breeze_stt/wake_engine.py   # KWS 串流與模型管理
+breeze_stt/wake_session.py  # ring buffer、trigger、聲紋、ASR
+breeze_stt/cli.py           # CLI 入口
+breeze_stt/asr.py           # Breeze ASR 25 封裝
 ```
 
 模型檔建議放在 `models/`，並加入 `.gitignore`；用下載腳本與 checksum 管理，不要進版控。
