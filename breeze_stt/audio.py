@@ -27,6 +27,7 @@ def _clean_name(name: str) -> str:
 
 
 def list_devices() -> int:
+    """Print available input devices and return their count."""
     manager = AudioDeviceManager.from_sounddevice()
     print("=== 可用的音訊輸入裝置 ===")
     if not manager.inputs:
@@ -42,14 +43,14 @@ def list_devices() -> int:
 
 
 def select_device() -> int:
+    """Prompt for a device by index, name, or role and return its index."""
     manager = AudioDeviceManager.from_sounddevice()
     while True:
         if list_devices() == 0:
             raise SystemExit("找不到可用的麥克風裝置。")
         try:
             raw = input(
-                "請選擇裝置編號／名稱／laptop／headset"
-                "（直接 Enter 使用預設裝置）: "
+                "請選擇裝置編號／名稱／laptop／headset（直接 Enter 使用預設裝置）: "
             ).strip()
         except EOFError:
             print()
@@ -63,10 +64,11 @@ def select_device() -> int:
 
 
 def get_input_samplerate(device: int | None = None) -> int:
+    """Return the default input samplerate, falling back to 16 kHz."""
     sd = _sounddevice()
     try:
         info = sd.query_devices(device, "input")
-        rate = int(round(float(info["default_samplerate"])))
+        rate = round(float(info["default_samplerate"]))
         return rate if rate > 0 else TARGET_SR
     except (sd.PortAudioError, TypeError, ValueError):
         return TARGET_SR
@@ -81,6 +83,19 @@ def _input_samplerates(device: int | None) -> list[int]:
 
 
 def record_audio(duration: float, device: int | None = None) -> np.ndarray:
+    """Record a fixed number of seconds and resample to 16 kHz.
+
+    Args:
+        duration: Recording length in seconds.
+        device: Optional sounddevice input index.
+
+    Returns:
+        Mono float32 samples resampled to 16 kHz.
+
+    Raises:
+        ValueError: If ``duration`` is not positive.
+        RuntimeError: If no supported microphone stream can be opened.
+    """
     sd = _sounddevice()
     if duration <= 0:
         raise ValueError("錄音秒數必須大於 0")
@@ -121,9 +136,7 @@ def _record_interactive_at(samplerate: int, device: int | None) -> np.ndarray:
     try:
         input("按 Enter 開始錄音...")
     except EOFError:
-        raise RuntimeError(
-            "非互動環境無法使用按鍵錄音，請加上 --duration 指定秒數。"
-        ) from None
+        raise RuntimeError("非互動環境無法使用按鍵錄音，請加上 --duration 指定秒數。") from None
 
     print(f"錄音中...（{samplerate} Hz，再按 Enter 結束）")
     with sd.InputStream(
@@ -145,6 +158,7 @@ def _record_interactive_at(samplerate: int, device: int | None) -> np.ndarray:
 
 
 def record_audio_interactive(device: int | None = None) -> np.ndarray:
+    """Record between two Enter presses and resample to 16 kHz."""
     sd = _sounddevice()
     last_error = None
     samplerates = _input_samplerates(device)
@@ -174,6 +188,19 @@ def _lowpass_for_downsample(audio: np.ndarray, cutoff: float, taps: int = 31) ->
 
 
 def resample(audio: np.ndarray, orig_sr: int, target_sr: int = TARGET_SR) -> np.ndarray:
+    """Resample mono audio, applying a simple anti-alias filter on downsampling.
+
+    Args:
+        audio: Input samples.
+        orig_sr: Original sample rate in Hz.
+        target_sr: Target sample rate in Hz.
+
+    Returns:
+        Resampled float32 samples.
+
+    Raises:
+        ValueError: If either sample rate is not positive.
+    """
     audio = np.asarray(audio, dtype=np.float32).reshape(-1)
     if audio.size == 0:
         return audio
@@ -185,7 +212,7 @@ def resample(audio: np.ndarray, orig_sr: int, target_sr: int = TARGET_SR) -> np.
     if target_sr < orig_sr:
         audio = _lowpass_for_downsample(audio, 0.5 * target_sr / orig_sr)
 
-    target_len = max(1, int(round(audio.size * target_sr / orig_sr)))
+    target_len = max(1, round(audio.size * target_sr / orig_sr))
     if audio.size == 1:
         return np.full(target_len, audio[0], dtype=np.float32)
 
@@ -195,6 +222,7 @@ def resample(audio: np.ndarray, orig_sr: int, target_sr: int = TARGET_SR) -> np.
 
 
 def rms(samples: np.ndarray) -> float:
+    """Return the root-mean-square level of an audio array."""
     if samples.size == 0:
         return 0.0
     return float(np.sqrt(np.mean(np.square(samples))))
@@ -238,6 +266,20 @@ def _load_audio_ffmpeg(path: Path) -> np.ndarray:
 
 
 def load_audio(file_path: str | Path) -> np.ndarray:
+    """Load an audio file as mono 16 kHz float32 samples.
+
+    Uses soundfile first and falls back to ffmpeg for formats such as m4a/aac.
+
+    Args:
+        file_path: Path to an audio file.
+
+    Returns:
+        Mono float32 samples at 16 kHz.
+
+    Raises:
+        FileNotFoundError: If the path does not exist.
+        RuntimeError: If neither soundfile nor ffmpeg can decode the file.
+    """
     path = Path(file_path).expanduser()
     if not path.is_file():
         raise FileNotFoundError(f"找不到音檔：{path}")
@@ -263,6 +305,18 @@ class CommandRecorder:
         threshold: float = 0.01,
         block_seconds: float = 0.1,
     ) -> None:
+        """Configure command endpointing.
+
+        Args:
+            silence: Silence duration that ends the command.
+            max_seconds: Maximum command length.
+            wait_seconds: Maximum wait for speech to begin.
+            threshold: RMS level treated as speech.
+            block_seconds: Audio block size in seconds.
+
+        Raises:
+            ValueError: If a time parameter is not positive.
+        """
         if silence <= 0 or max_seconds <= 0 or wait_seconds <= 0:
             raise ValueError("VAD 時間參數必須大於 0")
         self.silence = silence
@@ -277,14 +331,24 @@ class CommandRecorder:
         initial: np.ndarray,
         sample_rate: int = TARGET_SR,
     ) -> tuple[np.ndarray, bool]:
+        """Collect audio from ``stream`` until a pause or timeout.
+
+        Args:
+            stream: Object exposing ``read(block)`` like sounddevice streams.
+            initial: Audio already buffered before the command.
+            sample_rate: Stream sample rate in Hz.
+
+        Returns:
+            A tuple of collected samples and whether speech was detected.
+        """
         block = max(1, int(self.block_seconds * sample_rate))
         frames = [np.asarray(initial, dtype=np.float32).reshape(-1)]
         silent_blocks = 0
         waited_blocks = 0
         spoke = False
-        silence_limit = max(1, int(round(self.silence / self.block_seconds)))
-        max_blocks = max(1, int(round(self.max_seconds / self.block_seconds)))
-        wait_limit = max(1, int(round(self.wait_seconds / self.block_seconds)))
+        silence_limit = max(1, round(self.silence / self.block_seconds))
+        max_blocks = max(1, round(self.max_seconds / self.block_seconds))
+        wait_limit = max(1, round(self.wait_seconds / self.block_seconds))
 
         for _ in range(max_blocks):
             data, _overflow = stream.read(block)

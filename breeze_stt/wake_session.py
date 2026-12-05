@@ -8,8 +8,8 @@ from collections import deque
 import numpy as np
 
 from .ack import AckNotifier
-from .audio import CommandRecorder, TARGET_SR
 from .asr import AsrEngine
+from .audio import TARGET_SR, CommandRecorder
 from .voiceprint import SpeakerVerifier, UserStore
 from .wake_engine import WakeWord, WakeWordEngine
 
@@ -34,6 +34,23 @@ class WakeSession:
         ack: AckNotifier | None = None,
         sample_rate: int = TARGET_SR,
     ) -> None:
+        """Configure an always-on wake session.
+
+        Args:
+            engine: Streaming keyword spotter.
+            verifier: Speaker embedding extractor.
+            store: Enrolled users and thresholds.
+            asr: Lazy ASR engine.
+            wake_word: Wake word metadata.
+            device: Optional input device index.
+            threshold: Optional global threshold override.
+            margin: Minimum best-vs-second score gap.
+            silence: Silence duration that ends a command.
+            max_command: Maximum command duration.
+            wait_command: Maximum wait for the command to start.
+            ack: Wake acknowledgement notifier.
+            sample_rate: Input sample rate in Hz.
+        """
         self.engine = engine
         self.verifier = verifier
         self.store = store
@@ -51,6 +68,11 @@ class WakeSession:
         )
 
     def run(self) -> int:
+        """Listen until interrupted and transcribe accepted commands.
+
+        Returns:
+            Process exit code: 0 on normal shutdown, 1 on device/setup errors.
+        """
         if not self.store.users:
             print("尚未註冊任何使用者，請先執行 --enroll。", file=sys.stderr)
             return 1
@@ -86,7 +108,7 @@ class WakeSession:
 
                     print(f"\n偵測到喚醒詞：{hit}", flush=True)
                     pre_audio = np.concatenate(list(ring))
-                    verify_audio = pre_audio[-int(1.5 * self.sample_rate):]
+                    verify_audio = pre_audio[-int(1.5 * self.sample_rate) :]
                     if verify_audio.size < int(0.5 * self.sample_rate):
                         print("音訊太短，忽略。", file=sys.stderr)
                         self._reset(ring)
@@ -127,7 +149,7 @@ class WakeSession:
                     print("在", flush=True)
                     if self.ack.mode != "text":
                         self.ack.notify("在")
-                    asr_prefix = pre_audio[-int(0.5 * self.sample_rate):]
+                    asr_prefix = pre_audio[-int(0.5 * self.sample_rate) :]
                     audio, spoke = self.recorder.record(
                         stream,
                         asr_prefix,

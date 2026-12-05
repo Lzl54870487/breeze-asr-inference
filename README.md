@@ -56,6 +56,8 @@ print(text)
 
 完整 API 請見 [`docs/python-api.md`](docs/python-api.md)。
 
+開發規範與稽核結果請見 [`docs/coding-standards.md`](docs/coding-standards.md) 與 [`docs/code-audit-2026-12-06.md`](docs/code-audit-2026-12-06.md)。
+
 ---
 
 ## 使用方式

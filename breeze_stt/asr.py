@@ -27,6 +27,19 @@ class AsrEngine:
         initial_prompt: str | None = None,
         hotwords: str | None = None,
     ) -> None:
+        """Configure inference without loading the model immediately.
+
+        Args:
+            compute_type: ``float16``, ``int8_float16`` or ``int8``.
+            cpu_threads: Threads used by the CPU fallback.
+            beam_size: Beam-search width passed to faster-whisper.
+            language: Whisper language code.
+            initial_prompt: Optional domain/context prompt.
+            hotwords: Optional space-separated domain terms.
+
+        Raises:
+            ValueError: If an argument is outside its supported range.
+        """
         if compute_type not in {"float16", "int8_float16", "int8"}:
             raise ValueError(f"不支援的 compute_type：{compute_type}")
         if cpu_threads < 1:
@@ -44,9 +57,15 @@ class AsrEngine:
 
     @property
     def loaded(self) -> bool:
+        """Return whether the underlying Whisper model is loaded."""
         return self._model is not None
 
     def load(self):
+        """Load Breeze ASR 25, falling back from CUDA to CPU if necessary.
+
+        Returns:
+            The loaded faster-whisper model.
+        """
         if self._model is not None:
             return self._model
 
@@ -70,6 +89,14 @@ class AsrEngine:
         return self._model
 
     def transcribe(self, audio: np.ndarray) -> str:
+        """Transcribe mono audio with Breeze ASR 25.
+
+        Args:
+            audio: 16 kHz (or model-compatible) float32 samples.
+
+        Returns:
+            Cleaned transcript text; empty input returns an empty string.
+        """
         samples = np.asarray(audio, dtype=np.float32).reshape(-1)
         if samples.size == 0:
             return ""

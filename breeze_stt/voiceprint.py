@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
 
 import numpy as np
 
@@ -16,6 +16,17 @@ SCHEMA_VERSION = 1
 
 
 def normalize_embedding(embedding: Iterable[float]) -> np.ndarray:
+    """Return an L2-normalized float32 embedding.
+
+    Args:
+        embedding: Raw speaker embedding values.
+
+    Returns:
+        A unit-length float32 vector.
+
+    Raises:
+        ValueError: If the embedding is empty or has zero norm.
+    """
     vector = np.asarray(embedding, dtype=np.float32).reshape(-1)
     norm = float(np.linalg.norm(vector))
     if vector.size == 0 or norm <= 0:
@@ -27,12 +38,20 @@ class SpeakerVerifier:
     """Wrapper around sherpa-onnx speaker embedding extraction."""
 
     def __init__(self, model_path: Path, num_threads: int = 1) -> None:
+        """Load a sherpa-onnx speaker embedding model.
+
+        Args:
+            model_path: Path to the ONNX embedding model.
+            num_threads: Inference threads.
+
+        Raises:
+            FileNotFoundError: If the model file is missing.
+            RuntimeError: If sherpa-onnx is unavailable or the config is invalid.
+        """
         try:
             import sherpa_onnx
         except ImportError as exc:
-            raise RuntimeError(
-                "缺少 sherpa-onnx，請先執行 `pixi install`。"
-            ) from exc
+            raise RuntimeError("缺少 sherpa-onnx，請先執行 `pixi install`。") from exc
 
         model_path = Path(model_path)
         if not model_path.is_file():
@@ -49,6 +68,19 @@ class SpeakerVerifier:
         self.dim = int(self._extractor.dim)
 
     def embed(self, samples: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
+        """Compute a normalized speaker embedding from mono audio.
+
+        Args:
+            samples: Audio samples.
+            sample_rate: Sample rate in Hz.
+
+        Returns:
+            A unit-length speaker embedding.
+
+        Raises:
+            ValueError: If the audio is empty.
+            RuntimeError: If the audio is too short for the model.
+        """
         samples = np.ascontiguousarray(samples, dtype=np.float32).reshape(-1)
         if samples.size == 0:
             raise ValueError("音訊為空，無法計算聲紋")
@@ -65,11 +97,21 @@ class UserStore:
     """JSON-backed user voiceprint store."""
 
     def __init__(self, path: Path | None = None) -> None:
+        """Load or create a JSON-backed user store.
+
+        Args:
+            path: Optional store path; defaults to ``~/.breeze_stt/users.json``.
+        """
         self.path = Path(path) if path else DEFAULT_DATA_DIR / DEFAULT_USERS_FILE
         self._data = {"version": SCHEMA_VERSION, "users": {}}
         self.load()
 
     def load(self) -> None:
+        """Load users from disk.
+
+        Raises:
+            ValueError: If the JSON schema is invalid.
+        """
         if not self.path.is_file():
             return
         with self.path.open("r", encoding="utf-8") as handle:
@@ -83,6 +125,7 @@ class UserStore:
         self._data = data
 
     def save(self) -> None:
+        """Atomically write the user store to disk."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(self.path.name + ".tmp")
         with temporary.open("w", encoding="utf-8") as handle:
@@ -92,6 +135,7 @@ class UserStore:
 
     @property
     def users(self) -> dict:
+        """Return the raw user records keyed by user name."""
         return self._data["users"]
 
     def add(
@@ -101,6 +145,17 @@ class UserStore:
         threshold: float = 0.6,
         keyword: str | None = None,
     ) -> None:
+        """Add or replace a user's voiceprint records.
+
+        Args:
+            user: User name.
+            embeddings: One or more raw embeddings.
+            threshold: Per-user verification threshold.
+            keyword: Wake word key associated with this user.
+
+        Raises:
+            ValueError: If the user name, embeddings, or threshold is invalid.
+        """
         user = user.strip()
         if not user:
             raise ValueError("使用者名稱不能為空")
@@ -126,6 +181,7 @@ class UserStore:
         self.save()
 
     def remove(self, user: str) -> bool:
+        """Remove a user, returning whether it existed."""
         if user not in self._data["users"]:
             return False
         del self._data["users"][user]
@@ -133,13 +189,11 @@ class UserStore:
         return True
 
     def scores(self, embedding: np.ndarray) -> dict[str, float]:
+        """Return the best cosine score for each enrolled user."""
         vector = normalize_embedding(embedding)
         result: dict[str, float] = {}
         for user, record in self._data["users"].items():
-            vectors = [
-                normalize_embedding(item)
-                for item in record.get("embeddings", [])
-            ]
+            vectors = [normalize_embedding(item) for item in record.get("embeddings", [])]
             if not vectors:
                 continue
             result[user] = max(float(np.dot(vector, item)) for item in vectors)
@@ -164,9 +218,7 @@ class UserStore:
         best_user, best_score = ranked[0]
         second_score = ranked[1][1] if len(ranked) > 1 else -1.0
         if threshold is None:
-            effective_threshold = float(
-                self._data["users"][best_user].get("threshold", 0.6)
-            )
+            effective_threshold = float(self._data["users"][best_user].get("threshold", 0.6))
         else:
             effective_threshold = float(threshold)
         accepted = best_score >= effective_threshold and (

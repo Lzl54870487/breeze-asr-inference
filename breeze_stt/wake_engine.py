@@ -24,6 +24,7 @@ SPEAKER_URL = (
 )
 SPEAKER_MODEL_NAME = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
+
 def _default_models_dir() -> Path:
     configured = os.environ.get("BREEZE_STT_MODELS_DIR")
     if configured:
@@ -42,6 +43,15 @@ DEFAULT_DATA_DIR = Path(
 
 @dataclass(frozen=True)
 class WakeWord:
+    """A wake phrase and its tokenized KWS representation.
+
+    Attributes:
+        key: Stable CLI/config key.
+        tokens: Space-separated KWS tokens.
+        tag: Keyword tag emitted by sherpa-onnx.
+        display: Human-readable phrase.
+    """
+
     key: str
     tokens: str
     tag: str
@@ -73,6 +83,13 @@ DEFAULT_KEYWORD = "hey_breeze"
 
 @dataclass(frozen=True)
 class ModelPaths:
+    """Resolved model locations.
+
+    Attributes:
+        kws_dir: Directory containing the KWS model files.
+        speaker_model: Path to the speaker embedding ONNX model.
+    """
+
     kws_dir: Path
     speaker_model: Path
 
@@ -128,17 +145,18 @@ class ModelManager:
     """Own model locations and download only what a command needs."""
 
     def __init__(self, models_dir: Path | None = None) -> None:
-        self.models_dir = (
-            Path(models_dir).expanduser() if models_dir else DEFAULT_MODELS_DIR
-        )
+        """Create a model manager rooted at ``models_dir``."""
+        self.models_dir = Path(models_dir).expanduser() if models_dir else DEFAULT_MODELS_DIR
         self.models_dir.mkdir(parents=True, exist_ok=True)
 
     @property
     def kws_dir(self) -> Path:
+        """Return the expected KWS model directory."""
         return self.models_dir / KWS_DIR_NAME
 
     @property
     def speaker_model(self) -> Path:
+        """Return the expected speaker embedding model path."""
         return self.models_dir / SPEAKER_MODEL_NAME
 
     def _required_kws_files(self) -> list[Path]:
@@ -150,6 +168,7 @@ class ModelManager:
         ]
 
     def ensure_kws(self) -> Path:
+        """Download and return the KWS model directory if necessary."""
         required = self._required_kws_files()
         if all(path.is_file() for path in required):
             return self.kws_dir
@@ -169,10 +188,12 @@ class ModelManager:
         return self.kws_dir
 
     def ensure_speaker(self) -> Path:
+        """Download and return the speaker embedding model if necessary."""
         _download(SPEAKER_URL, self.speaker_model, minimum_bytes=10 * 1024 * 1024)
         return self.speaker_model
 
     def ensure_all(self) -> ModelPaths:
+        """Return both KWS and speaker model paths, downloading as needed."""
         return ModelPaths(
             kws_dir=self.ensure_kws(),
             speaker_model=self.ensure_speaker(),
@@ -185,6 +206,18 @@ def ensure_models(models_dir: Path | None = None) -> ModelPaths:
 
 
 def write_keyword_file(data_dir: Path, keyword: str) -> Path:
+    """Write the selected wake word to ``data_dir/keywords.txt``.
+
+    Args:
+        data_dir: Directory for generated runtime files.
+        keyword: Key from :data:`WAKE_WORDS`.
+
+    Returns:
+        Path to the generated keyword file.
+
+    Raises:
+        ValueError: If ``keyword`` is unknown.
+    """
     if keyword not in WAKE_WORDS:
         raise ValueError(f"不支援的喚醒詞：{keyword}")
 
@@ -208,12 +241,23 @@ class WakeWordEngine:
         keyword: str = DEFAULT_KEYWORD,
         num_threads: int = 1,
     ) -> None:
+        """Create a streaming keyword spotter.
+
+        Args:
+            model_paths: Optional resolved model paths.
+            models_dir: Optional model directory if ``model_paths`` is omitted.
+            data_dir: Directory for the generated keyword file.
+            keyword: Wake word key.
+            num_threads: KWS inference threads.
+
+        Raises:
+            RuntimeError: If sherpa-onnx is unavailable.
+            ValueError: If the keyword or thread count is invalid.
+        """
         try:
             import sherpa_onnx
         except ImportError as exc:
-            raise RuntimeError(
-                "缺少 sherpa-onnx，請先執行 `pixi install`。"
-            ) from exc
+            raise RuntimeError("缺少 sherpa-onnx，請先執行 `pixi install`。") from exc
 
         if keyword not in WAKE_WORDS:
             raise ValueError(f"不支援的喚醒詞：{keyword}")
@@ -227,17 +271,9 @@ class WakeWordEngine:
 
         self._spotter = sherpa_onnx.KeywordSpotter(
             tokens=str(paths.kws_dir / "tokens.txt"),
-            encoder=str(
-                paths.kws_dir
-                / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"
-            ),
-            decoder=str(
-                paths.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"
-            ),
-            joiner=str(
-                paths.kws_dir
-                / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"
-            ),
+            encoder=str(paths.kws_dir / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
+            decoder=str(paths.kws_dir / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"),
+            joiner=str(paths.kws_dir / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
             num_threads=num_threads,
             keywords_file=str(keywords_file),
             provider="cpu",
@@ -245,6 +281,7 @@ class WakeWordEngine:
         self._stream = None
 
     def reset(self) -> None:
+        """Discard the current KWS stream state."""
         if self._stream is not None:
             self._spotter.reset_stream(self._stream)
             self._stream = None

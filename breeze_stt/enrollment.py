@@ -14,7 +14,7 @@ from .wake_engine import WakeWord
 def _pairwise_similarity(embeddings: list[np.ndarray]) -> list[float]:
     values = []
     for index, left in enumerate(embeddings):
-        for right in embeddings[index + 1:]:
+        for right in embeddings[index + 1 :]:
             values.append(float(np.dot(left, right)))
     return values
 
@@ -32,6 +32,19 @@ class EnrollmentService:
         threshold: float = 0.6,
         device: int | None = None,
     ) -> None:
+        """Configure an enrollment session.
+
+        Args:
+            verifier: Speaker embedding extractor.
+            store: Destination user store.
+            wake_word: Wake word associated with the user.
+            count: Number of interactive recordings.
+            threshold: Per-user verification threshold.
+            device: Optional input device index for interactive enrollment.
+
+        Raises:
+            ValueError: If ``count`` or ``threshold`` is invalid.
+        """
         if count < 2:
             raise ValueError("註冊次數至少為 2")
         if not 0.0 < threshold <= 1.0:
@@ -44,6 +57,15 @@ class EnrollmentService:
         self.device = device
 
     def enroll(self, user: str, files: list[str] | None = None) -> int:
+        """Enroll ``user`` from files or the microphone.
+
+        Args:
+            user: User name to create or replace.
+            files: Optional existing audio files; otherwise record interactively.
+
+        Returns:
+            Process exit code: 0 on success, 1 on failure.
+        """
         audios = self._load_files(files) if files else self._record()
         if audios is None:
             return 1
@@ -101,10 +123,7 @@ class EnrollmentService:
         audios = []
         for index in range(self.count):
             try:
-                input(
-                    f"[{index + 1}/{self.count}] 按 Enter 後說"
-                    f"「{self.wake_word.display}」..."
-                )
+                input(f"[{index + 1}/{self.count}] 按 Enter 後說「{self.wake_word.display}」...")
             except EOFError:
                 print("已取消註冊。", file=sys.stderr)
                 return None

@@ -11,6 +11,16 @@ class AudioDeviceError(ValueError):
 
 @dataclass(frozen=True)
 class AudioDevice:
+    """One sounddevice input endpoint.
+
+    Attributes:
+        index: sounddevice device index.
+        name: Endpoint name reported by PortAudio.
+        hostapi: Host API name, such as ``MME`` or ``Windows WASAPI``.
+        max_input_channels: Number of available input channels.
+        default_samplerate: Preferred input rate reported by PortAudio.
+    """
+
     index: int
     name: str
     hostapi: str
@@ -19,6 +29,7 @@ class AudioDevice:
 
     @property
     def label(self) -> str:
+        """Return a human-readable device label."""
         return f"[{self.index}] {self.name} ({self.hostapi})"
 
 
@@ -83,11 +94,18 @@ class AudioDeviceManager:
         devices: list[AudioDevice] | None = None,
         default_input: int | None = None,
     ) -> None:
+        """Create a manager from an explicit or previously enumerated device list.
+
+        Args:
+            devices: Optional pre-built list, useful for tests.
+            default_input: Optional default input index.
+        """
         self.inputs = list(devices or [])
         self.default_input = default_input
 
     @classmethod
-    def from_sounddevice(cls) -> "AudioDeviceManager":
+    def from_sounddevice(cls) -> AudioDeviceManager:
+        """Enumerate input devices from the running sounddevice/PortAudio host."""
         import sounddevice as sd
 
         hostapis = sd.query_hostapis()
@@ -112,6 +130,7 @@ class AudioDeviceManager:
 
     @property
     def default_device(self) -> AudioDevice | None:
+        """Return the system default input device when it is available."""
         if self.default_input is None:
             return None
         return next(
@@ -120,6 +139,17 @@ class AudioDeviceManager:
         )
 
     def resolve(self, spec: str | int | None) -> AudioDevice:
+        """Resolve an index, name fragment, role, or ``default`` to a device.
+
+        Args:
+            spec: Device index, name fragment, ``laptop``, ``headset`` or ``default``.
+
+        Returns:
+            The matching input device.
+
+        Raises:
+            AudioDeviceError: If no input device matches.
+        """
         if not self.inputs:
             raise AudioDeviceError("找不到任何音訊輸入裝置")
 
@@ -148,9 +178,7 @@ class AudioDeviceManager:
 
         if lowered in {"headset", "bluetooth", "bt"}:
             candidates = [
-                device
-                for device in self.inputs
-                if _matches(device.name, _BLUETOOTH_TOKENS)
+                device for device in self.inputs if _matches(device.name, _BLUETOOTH_TOKENS)
             ]
             if candidates:
                 return max(
@@ -159,11 +187,7 @@ class AudioDeviceManager:
                 )
             raise AudioDeviceError("找不到藍牙／耳機麥克風")
 
-        matches = [
-            device
-            for device in self.inputs
-            if lowered in device.name.lower()
-        ]
+        matches = [device for device in self.inputs if lowered in device.name.lower()]
         if len(matches) == 1:
             return matches[0]
         if matches:
@@ -172,6 +196,4 @@ class AudioDeviceManager:
             return matches[0]
 
         choices = ", ".join(device.label for device in self.inputs)
-        raise AudioDeviceError(
-            f"找不到符合「{spec}」的輸入裝置。可用裝置：{choices}"
-        )
+        raise AudioDeviceError(f"找不到符合「{spec}」的輸入裝置。可用裝置：{choices}")

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import sys
 import threading
+from typing import ClassVar
 
 
 class AckNotifier:
     """Show ``在`` via a popup, terminal text, beep, or nothing."""
 
-    MODES = {"toast", "popup", "beep", "text", "none"}
+    MODES: ClassVar[frozenset[str]] = frozenset({"toast", "popup", "beep", "text", "none"})
 
     def __init__(
         self,
@@ -17,6 +18,16 @@ class AckNotifier:
         text: str = "在",
         duration_ms: int = 2200,
     ) -> None:
+        """Configure how a wake acknowledgement is displayed.
+
+        Args:
+            mode: One of ``toast``, ``popup``, ``beep``, ``text`` or ``none``.
+            text: Text shown by the toast or popup modes.
+            duration_ms: Visible duration in milliseconds.
+
+        Raises:
+            ValueError: If ``mode`` is unknown or ``duration_ms`` is too short.
+        """
         if mode not in self.MODES:
             raise ValueError(f"不支援的 acknowledgement 模式：{mode}")
         if duration_ms < 200:
@@ -28,6 +39,11 @@ class AckNotifier:
         self._thread: threading.Thread | None = None
 
     def notify(self, text: str | None = None) -> None:
+        """Show the acknowledgement without blocking the caller.
+
+        Args:
+            text: Optional override for the configured acknowledgement text.
+        """
         message = text or self.text
         if self.mode == "none":
             return

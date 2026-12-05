@@ -31,9 +31,7 @@ class UserStoreTest(unittest.TestCase):
     def test_rejects_when_margin_is_too_small(self):
         self.store.add("alice", [[1.0, 0.0]], threshold=0.6)
         self.store.add("bob", [[1.0, 0.0]], threshold=0.6)
-        user, _score, _scores = self.store.identify(
-            np.array([1.0, 0.0]), threshold=0.6, margin=0.1
-        )
+        user, _score, _scores = self.store.identify(np.array([1.0, 0.0]), threshold=0.6, margin=0.1)
         self.assertIsNone(user)
 
     def test_remove(self):
@@ -44,9 +42,7 @@ class UserStoreTest(unittest.TestCase):
 
     def test_per_user_threshold_and_override(self):
         self.store.add("alice", [[1.0, 0.0]], threshold=0.9)
-        user, _score, _scores = self.store.identify(
-            np.array([0.8, 0.6], dtype=np.float32)
-        )
+        user, _score, _scores = self.store.identify(np.array([0.8, 0.6], dtype=np.float32))
         self.assertIsNone(user)
 
         user, _score, _scores = self.store.identify(
