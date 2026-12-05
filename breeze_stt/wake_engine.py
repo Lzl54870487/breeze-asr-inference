@@ -142,6 +142,21 @@ def _download(url: str, destination: Path, minimum_bytes: int) -> None:
     temporary.replace(destination)
 
 
+def _safe_extract(bundle: tarfile.TarFile, destination: Path) -> None:
+    """Extract a model archive while rejecting paths outside ``destination``."""
+    root = destination.resolve()
+    for member in bundle.getmembers():
+        target = (destination / member.name).resolve()
+        if target != root and root not in target.parents:
+            raise RuntimeError(f"模型壓縮檔包含不安全路徑：{member.name}")
+        if not (member.isfile() or member.isdir()):
+            raise RuntimeError(f"模型壓縮檔包含不支援的項目：{member.name}")
+    try:
+        bundle.extractall(destination, filter="data")
+    except TypeError:  # Python 3.10/3.11 without tar extraction filters.
+        bundle.extractall(destination)
+
+
 class ModelManager:
     """Own model locations and download only what a command needs."""
 
@@ -179,7 +194,7 @@ class ModelManager:
         print("解壓縮 KWS 模型...", file=sys.stderr)
         try:
             with tarfile.open(archive, "r:bz2") as bundle:
-                bundle.extractall(self.models_dir)
+                _safe_extract(bundle, self.models_dir)
         except (tarfile.TarError, OSError) as exc:
             raise RuntimeError(f"KWS 模型解壓縮失敗：{exc}") from exc
         archive.unlink(missing_ok=True)

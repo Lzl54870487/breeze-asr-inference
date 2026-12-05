@@ -10,7 +10,7 @@ import numpy as np
 
 from .ack import AckNotifier
 from .asr import AsrEngine
-from .audio import TARGET_SR, CommandRecorder
+from .audio import TARGET_SR, AudioStreamError, CommandRecorder, open_input_stream
 from .voiceprint import SpeakerVerifier, UserStore
 from .wake_engine import WakeWord, WakeWordEngine
 
@@ -80,12 +80,6 @@ class WakeSession:
             print("尚未註冊任何使用者，請先執行 breeze-stt enroll USER。", file=sys.stderr)
             return 1
 
-        try:
-            import sounddevice as sd
-        except OSError as exc:
-            print(f"錯誤：無法載入 PortAudio：{exc}", file=sys.stderr)
-            return 1
-
         block = max(1, int(0.1 * self.sample_rate))
         ring: deque[np.ndarray] = deque(maxlen=20)  # 2 seconds
         print("===== 喚醒詞模式 =====")
@@ -94,11 +88,9 @@ class WakeSession:
         print("持續監聽中，按 Ctrl+C 結束。\n")
 
         try:
-            with sd.InputStream(
-                samplerate=self.sample_rate,
-                channels=1,
-                dtype="float32",
+            with open_input_stream(
                 device=self.device,
+                target_samplerate=self.sample_rate,
             ) as stream:
                 while True:
                     data, _overflow = stream.read(block)
@@ -174,10 +166,10 @@ class WakeSession:
                             print(f"錯誤：ASR 失敗：{exc}", file=sys.stderr)
 
                     self._reset(ring)
-        except sd.PortAudioError as exc:
-            print(f"錯誤：無法開啟麥克風：{exc}", file=sys.stderr)
+        except AudioStreamError as exc:
+            print(f"錯誤：{exc}", file=sys.stderr)
             print(
-                "請確認裝置支援 16kHz，或先以 breeze-stt devices 檢查。",
+                "請確認麥克風未被其他程式占用，或先以 breeze-stt devices 檢查。",
                 file=sys.stderr,
             )
             return 1

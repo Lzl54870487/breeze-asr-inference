@@ -1,8 +1,10 @@
+import io
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
-from breeze_stt.wake_engine import WAKE_WORDS, ModelManager, write_keyword_file
+from breeze_stt.wake_engine import WAKE_WORDS, ModelManager, _safe_extract, write_keyword_file
 
 
 class KeywordFileTest(unittest.TestCase):
@@ -30,6 +32,35 @@ class KeywordFileTest(unittest.TestCase):
             manager = ModelManager(Path(directory))
             self.assertEqual(manager.kws_dir.parent, Path(directory))
             self.assertEqual(manager.speaker_model.parent, Path(directory))
+
+    def test_safe_extract_accepts_normal_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "model.tar.bz2"
+            with tarfile.open(archive, "w:bz2") as bundle:
+                content = b"ok"
+                info = tarfile.TarInfo("ok.txt")
+                info.size = len(content)
+                bundle.addfile(info, io.BytesIO(content))
+
+            destination = Path(directory) / "models"
+            with tarfile.open(archive, "r:bz2") as bundle:
+                _safe_extract(bundle, destination)
+            self.assertEqual((destination / "ok.txt").read_bytes(), b"ok")
+
+    def test_safe_extract_rejects_parent_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "model.tar.bz2"
+            with tarfile.open(archive, "w:bz2") as bundle:
+                content = b"escape"
+                info = tarfile.TarInfo("../escape.txt")
+                info.size = len(content)
+                bundle.addfile(info, io.BytesIO(content))
+
+            destination = Path(directory) / "models"
+            with tarfile.open(archive, "r:bz2") as bundle:
+                with self.assertRaises(RuntimeError):
+                    _safe_extract(bundle, destination)
+            self.assertFalse((Path(directory) / "escape.txt").exists())
 
 
 if __name__ == "__main__":

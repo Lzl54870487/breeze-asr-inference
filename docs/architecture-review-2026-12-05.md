@@ -87,6 +87,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 | ASR 載入 | 通過聲紋後在背景載入，與指令錄音重疊；之後重用 |
 | ASR 解碼 | `condition_on_previous_text=False`，降低短指令重複幻覺 |
 | 模型下載 | 註冊只下載聲紋模型；喚醒模式才下載 KWS |
+| 模型解壓 | 解壓前檢查成員路徑，拒絕 `../` 與非檔案／目錄項目 |
 
 > 注意：Jetson 上的實際 RTF 與功耗仍需量測；目前數字是 Windows x86 的開發機數據。
 
@@ -99,7 +100,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 - 音訊統一轉為 16kHz 單聲道。
 - 降採樣加入 windowed-sinc anti-alias fallback，減少線性插值的 aliasing。
 - 檔案格式失敗時改用 ffmpeg 解碼。
-- 錄音優先使用 16kHz，失敗時退回裝置預設取樣率再重採樣。
+- 錄音與喚醒串流優先使用 16kHz，失敗時退回裝置預設取樣率再即時重採樣。
 - `CommandRecorder` 保留喚醒詞前 0.5 秒，並在靜音 0.8 秒後停止。
 
 ### 後處理
@@ -113,7 +114,7 @@ tests/                    audio / ASR / voiceprint / wake engine / CLI / ack
 
 ## 6. 測試
 
-目前共有 50 個單元測試：
+目前共有 57 個單元測試：
 
 - `test_audio.py`：重採樣、RMS、音檔解碼、CommandRecorder
 - `test_asr_engine.py`：文字清理、空音訊、參數驗證、prompt/hotwords

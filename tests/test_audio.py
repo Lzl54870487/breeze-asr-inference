@@ -1,11 +1,55 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
 
-from breeze_stt.audio import CommandRecorder, load_audio, resample, rms
+from breeze_stt.audio import (
+    AudioStreamError,
+    CommandRecorder,
+    load_audio,
+    open_input_stream,
+    resample,
+    rms,
+)
+
+
+class FakePortAudioError(Exception):
+    """PortAudio failure used by fake input streams."""
+
+
+class FakeInputStream:
+    def __init__(self, owner, *, samplerate, **_kwargs):
+        self.owner = owner
+        self.samplerate = samplerate
+        self.read_frames = []
+
+    def __enter__(self):
+        if self.samplerate in self.owner.fail_rates:
+            raise FakePortAudioError(f"{self.samplerate} unsupported")
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, frames):
+        self.read_frames.append(frames)
+        return np.zeros((frames, 1), dtype=np.float32), False
+
+
+class FakeSoundDevice:
+    PortAudioError = FakePortAudioError
+
+    def __init__(self, fail_rates=()):
+        self.fail_rates = set(fail_rates)
+        self.streams = []
+
+    def InputStream(self, **kwargs):
+        stream = FakeInputStream(self, **kwargs)
+        self.streams.append(stream)
+        return stream
 
 
 class FakeStream:
@@ -54,6 +98,41 @@ class AudioTest(unittest.TestCase):
         audio, spoke = recorder.record(stream, np.zeros(1600, dtype=np.float32))
         self.assertTrue(spoke)
         self.assertGreater(audio.size, 1600)
+
+    def test_open_input_stream_falls_back_and_resamples(self):
+        sounddevice = FakeSoundDevice(fail_rates={16000})
+        with patch("breeze_stt.audio._sounddevice", return_value=sounddevice):
+            with patch("breeze_stt.audio.get_input_samplerate", return_value=48000):
+                with open_input_stream(device=3) as stream:
+                    audio, overflow = stream.read(1600)
+
+        self.assertFalse(overflow)
+        self.assertEqual(audio.shape, (1600, 1))
+        self.assertEqual([item.samplerate for item in sounddevice.streams], [16000, 48000])
+        self.assertEqual(sounddevice.streams[1].read_frames, [4800])
+
+    def test_open_input_stream_reports_when_all_rates_fail(self):
+        sounddevice = FakeSoundDevice(fail_rates={16000, 48000})
+        with patch("breeze_stt.audio._sounddevice", return_value=sounddevice):
+            with patch("breeze_stt.audio.get_input_samplerate", return_value=48000):
+                with self.assertRaises(AudioStreamError):
+                    with open_input_stream():
+                        pass
+
+    def test_open_input_stream_uses_requested_rate_first(self):
+        sounddevice = FakeSoundDevice()
+        with patch("breeze_stt.audio._sounddevice", return_value=sounddevice):
+            with patch("breeze_stt.audio.get_input_samplerate", return_value=48000):
+                with open_input_stream(target_samplerate=48000) as stream:
+                    stream.read(4800)
+
+        self.assertEqual([item.samplerate for item in sounddevice.streams], [48000])
+
+    def test_open_input_stream_reports_portaudio_import_error(self):
+        with patch("breeze_stt.audio._sounddevice", side_effect=OSError("missing")):
+            with self.assertRaisesRegex(AudioStreamError, "PortAudio"):
+                with open_input_stream():
+                    pass
 
 
 if __name__ == "__main__":

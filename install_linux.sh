@@ -47,4 +47,4 @@ fi
 
 echo ""
 echo "===== 安裝完成 ====="
-echo "執行: source .venv/bin/activate && breeze-stt"
+echo "執行: source .venv/bin/activate && breeze-stt mic"

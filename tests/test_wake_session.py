@@ -1,12 +1,12 @@
-import sys
 import threading
-import types
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import numpy as np
 
 from breeze_stt.ack import AckNotifier
+from breeze_stt.audio import AudioStreamError
 from breeze_stt.wake_engine import WAKE_WORDS
 from breeze_stt.wake_session import WakeSession
 
@@ -93,9 +93,10 @@ class PreloadAsr(FakeAsr):
 
 class WakeSessionTest(unittest.TestCase):
     def _run_session(self, store, chunks, asr=None, stream_check=None):
-        module = types.ModuleType("sounddevice")
-        module.PortAudioError = type("PortAudioError", (Exception,), {})
-        module.InputStream = lambda **kwargs: FakeStream(chunks, stream_check)
+        @contextmanager
+        def fake_open_input_stream(**_kwargs):
+            yield FakeStream(chunks, stream_check)
+
         engine = FakeEngine()
         asr = asr or FakeAsr()
         session = WakeSession(
@@ -110,7 +111,7 @@ class WakeSessionTest(unittest.TestCase):
             max_command=1.0,
             wait_command=1.0,
         )
-        with patch.dict(sys.modules, {"sounddevice": module}):
+        with patch("breeze_stt.wake_session.open_input_stream", fake_open_input_stream):
             with self.assertRaises(KeyboardInterrupt):
                 session.run()
         return engine, asr
@@ -148,6 +149,22 @@ class WakeSessionTest(unittest.TestCase):
         )
         self.assertEqual(asr.load_calls, 1)
         self.assertEqual(asr.texts, ["測試"])
+
+    def test_audio_stream_error_returns_error(self):
+        with patch(
+            "breeze_stt.wake_session.open_input_stream",
+            side_effect=AudioStreamError("no mic"),
+        ):
+            with patch("breeze_stt.wake_session.sys.stderr"):
+                session = WakeSession(
+                    engine=FakeEngine(),
+                    verifier=FakeVerifier(),
+                    store=FakeStore(),
+                    asr=FakeAsr(),
+                    wake_word=WAKE_WORDS["xiao_jiang"],
+                    ack=AckNotifier("none"),
+                )
+                self.assertEqual(session.run(), 1)
 
     def test_no_users_returns_error(self):
         with patch("breeze_stt.wake_session.sys.stderr"):

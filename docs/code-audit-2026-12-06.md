@@ -13,7 +13,7 @@
 - `tests/test_docstrings.py`：檢查 module／public class／function／method／property 的 docstring
 - `mypy`：公開模組型別檢查
 - `coverage.py`：行／分支覆蓋率
-- `unittest`：50 個測試
+- `unittest`：57 個測試
 - `pip install -e .`、`pip wheel`：封裝驗證
 
 ---
@@ -76,6 +76,11 @@
 
 公開 API 由 `breeze_stt/__init__.py` 的 `__all__` 控制；私有 helper 以 `_` 前綴。
 
+### 音訊與模型安全
+
+- 喚醒串流統一由 `open_input_stream()` 開啟；不支援 16kHz 時會降級至裝置預設取樣率，再即時重採樣回 16kHz。
+- KWS 壓縮檔解壓前會檢查每個成員路徑，拒絕 `../` 路徑穿越與非檔案／目錄項目。
+
 ### 型別
 
 - Public API 參數與回傳值有型別註解
@@ -97,11 +102,11 @@ mypy breeze_stt
 Success: no issues found in 11 source files
 
 python -m unittest discover -s tests
-Ran 50 tests
+Ran 57 tests
 OK
 
 coverage report
-TOTAL 59%
+TOTAL 61%
 
 python -m compileall -q breeze_stt tests run.py
 OK
@@ -136,7 +141,7 @@ breeze_stt-0.4.0-py3-none-any.whl
 
 - `ruff check` / `ruff format --check` 全數通過
 - 公開 object 都有 docstring，並有測試防止回歸
-- 50 個測試通過
+- 57 個測試通過
 - wheel 可建置並獨立 import
 
 後續若新增功能，應依照 `docs/coding-standards.md` 與本報告的檢查清單執行。

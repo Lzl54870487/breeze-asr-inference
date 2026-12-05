@@ -5,6 +5,8 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,10 @@ import soundfile as sf
 from .devices import AudioDeviceError, AudioDeviceManager
 
 TARGET_SR = 16000
+
+
+class AudioStreamError(RuntimeError):
+    """Raised when no usable microphone input stream can be opened."""
 
 
 def _sounddevice() -> Any:
@@ -75,12 +81,109 @@ def get_input_samplerate(device: int | None = None) -> int:
         return TARGET_SR
 
 
-def _input_samplerates(device: int | None) -> list[int]:
-    rates = [TARGET_SR]
+def _input_samplerates(
+    device: int | None,
+    preferred: int = TARGET_SR,
+) -> list[int]:
+    rates = [preferred]
     default_rate = get_input_samplerate(device)
-    if default_rate != TARGET_SR:
+    if default_rate != preferred:
         rates.append(default_rate)
     return rates
+
+
+class _ResampledInputStream:
+    """Normalize reads from a device stream to the requested sample rate."""
+
+    def __init__(
+        self,
+        stream: Any,
+        source_samplerate: int,
+        target_samplerate: int,
+    ) -> None:
+        """Wrap a stream and remember its source and target rates."""
+        self._stream = stream
+        self.source_samplerate = source_samplerate
+        self.target_samplerate = target_samplerate
+
+    def read(self, frames: int) -> tuple[np.ndarray, Any]:
+        """Read approximately ``frames`` samples at the target rate."""
+        source_frames = max(
+            1,
+            round(frames * self.source_samplerate / self.target_samplerate),
+        )
+        data, overflow = self._stream.read(source_frames)
+        chunk = np.asarray(data, dtype=np.float32).reshape(-1)
+        if self.source_samplerate != self.target_samplerate:
+            chunk = resample(chunk, self.source_samplerate, self.target_samplerate)
+        return chunk.reshape(-1, 1), overflow
+
+
+@contextmanager
+def open_input_stream(
+    device: int | None = None,
+    target_samplerate: int = TARGET_SR,
+    block_seconds: float = 0.1,
+) -> Iterator[_ResampledInputStream]:
+    """Open a mono float32 input stream, falling back to the device rate.
+
+    The yielded stream always returns samples at ``target_samplerate``. This
+    keeps KWS, voiceprint and command recording on one common timeline while
+    still supporting microphones that cannot open 16 kHz directly.
+
+    Args:
+        device: Optional sounddevice input index.
+        target_samplerate: Sample rate expected by downstream processing.
+        block_seconds: Requested block duration in seconds.
+
+    Yields:
+        A stream whose ``read()`` returns mono float32 samples at the target rate.
+
+    Raises:
+        ValueError: If a rate or block duration is invalid.
+        AudioStreamError: If no input stream can be opened.
+    """
+    if target_samplerate <= 0:
+        raise ValueError("target_samplerate 必須大於 0")
+    if block_seconds <= 0:
+        raise ValueError("block_seconds 必須大於 0")
+
+    try:
+        sd = _sounddevice()
+    except OSError as exc:
+        raise AudioStreamError(f"無法載入 PortAudio：{exc}") from exc
+    last_error: Exception | None = None
+    samplerates = _input_samplerates(device, target_samplerate)
+    for position, samplerate in enumerate(samplerates):
+        stack = ExitStack()
+        try:
+            stream = stack.enter_context(
+                sd.InputStream(
+                    samplerate=samplerate,
+                    channels=1,
+                    dtype="float32",
+                    device=device,
+                    blocksize=max(1, int(block_seconds * samplerate)),
+                )
+            )
+        except sd.PortAudioError as exc:
+            last_error = exc
+            stack.close()
+            if position + 1 < len(samplerates):
+                print(f"  {samplerate} Hz 無法使用，改用裝置預設取樣率重試...")
+            continue
+
+        try:
+            if samplerate != target_samplerate:
+                print(
+                    f"  使用裝置預設取樣率 {samplerate} Hz，即時重採樣至 {target_samplerate} Hz。"
+                )
+            yield _ResampledInputStream(stream, samplerate, target_samplerate)
+        finally:
+            stack.close()
+        return
+
+    raise AudioStreamError(f"無法開啟麥克風：{last_error}") from last_error
 
 
 def record_audio(duration: float, device: int | None = None) -> np.ndarray:

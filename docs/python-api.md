@@ -123,6 +123,7 @@ print(device.index, device.name, device.hostapi)
 
 - `ModelManager`
 - `AudioDeviceManager`
+- `open_input_stream`（`breeze_stt.audio`；自動處理裝置取樣率與 16kHz 正規化）
 - `WakeWordEngine`
 - `SpeakerVerifier`
 - `UserStore`
