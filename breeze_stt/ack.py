@@ -124,8 +124,9 @@ class AckNotifier:
     @staticmethod
     def _beep() -> None:
         try:
-            import winsound
+            # Windows-only; the ignore keeps mypy green on Linux and Windows.
+            from winsound import Beep  # type: ignore[attr-defined, unused-ignore]
 
-            winsound.Beep(880, 160)
+            Beep(880, 160)
         except Exception:
             print("\a", end="", flush=True)
